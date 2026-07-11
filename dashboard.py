@@ -6,13 +6,14 @@ import json
 import os
 import sqlite3
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 from datetime import datetime
 
 from scanner import VERSION, init_db
+from agent_usage_store import default_db_path, init_agent_schema
 
-DB_PATH = Path(os.environ.get("CLAUDE_USAGE_DB", Path.home() / ".claude" / "usage.db"))
+DB_PATH = default_db_path()
 
 # Which surface is rendering the dashboard: "web" (standalone `cli.py dashboard`)
 # or "vscode" (embedded in the extension's sidebar webview). serve() sets this
@@ -42,6 +43,7 @@ def get_dashboard_data(db_path=DB_PATH):
     # init_db is idempotent (CREATE ... IF NOT EXISTS + additive column checks),
     # so this is a cheap no-op once migrated.
     init_db(conn)
+    init_agent_schema(conn)
 
     # ── All models (for filter UI) ────────────────────────────────────────────
     # GROUP BY uses the normalised expression too so NULL and '' don't end up
@@ -219,15 +221,116 @@ def get_dashboard_data(db_path=DB_PATH):
         "status":         r["status"],
     } for r in top_dispatch_rows]
 
+    # ── Agent Usage token data (Codex) ──────────────────────────────────────
+    codex_model_rows = conn.execute("""
+        SELECT COALESCE(NULLIF(model, ''), 'unknown') AS model
+        FROM codex_turns
+        GROUP BY COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY SUM(input_tokens + output_tokens) DESC
+    """).fetchall()
+    codex_daily_rows = conn.execute("""
+        SELECT substr(timestamp, 1, 10) AS day,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               SUM(input_tokens) AS input,
+               SUM(cached_input_tokens) AS cached_input,
+               SUM(output_tokens) AS output,
+               SUM(reasoning_output_tokens) AS reasoning_output,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        GROUP BY day, COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY day, model
+    """).fetchall()
+    codex_daily_by_model = [{
+        "day": r["day"],
+        "model": r["model"],
+        "input": r["input"] or 0,
+        "cached_input": r["cached_input"] or 0,
+        "output": r["output"] or 0,
+        "reasoning_output": r["reasoning_output"] or 0,
+        "total": r["total"] or 0,
+        "turns": r["turns"] or 0,
+    } for r in codex_daily_rows]
+
+    codex_session_rows = conn.execute("""
+        SELECT session_id, MIN(timestamp) AS first_timestamp,
+               MAX(timestamp) AS last_timestamp,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               SUM(input_tokens) AS input,
+               SUM(cached_input_tokens) AS cached_input,
+               SUM(output_tokens) AS output,
+               SUM(reasoning_output_tokens) AS reasoning_output,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        GROUP BY session_id, COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY last_timestamp DESC
+    """).fetchall()
+    codex_sessions_all = [{
+        "session_id": r["session_id"],
+        "first": r["first_timestamp"] or "",
+        "last": r["last_timestamp"] or "",
+        "last_date": (r["last_timestamp"] or "")[:10],
+        "model": r["model"],
+        "input": r["input"] or 0,
+        "cached_input": r["cached_input"] or 0,
+        "output": r["output"] or 0,
+        "reasoning_output": r["reasoning_output"] or 0,
+        "total": r["total"] or 0,
+        "turns": r["turns"] or 0,
+    } for r in codex_session_rows]
+
+    # ── Quota snapshot history ──────────────────────────────────────────────
+    quota_rows = conn.execute("""
+        SELECT snapshot_id, captured_at, provider, source, window_name,
+               available, used_percent, remaining_percent, reset_at,
+               window_duration_mins, error_code, schema_version
+        FROM quota_snapshots
+        ORDER BY captured_at, provider, window_name
+    """).fetchall()
+    quota_snapshots = [{
+        "snapshot_id": r["snapshot_id"],
+        "captured_at": r["captured_at"],
+        "provider": r["provider"],
+        "source": r["source"] or "unknown",
+        "window_name": r["window_name"],
+        "available": bool(r["available"]) if r["available"] is not None else None,
+        "used_percent": r["used_percent"],
+        "remaining_percent": r["remaining_percent"],
+        "reset_at": r["reset_at"],
+        "window_duration_mins": r["window_duration_mins"],
+        "error_code": r["error_code"],
+        "schema_version": r["schema_version"],
+    } for r in quota_rows]
+
+    ingestion_rows = conn.execute("""
+        SELECT source_kind, path, file_size, mtime, offset, last_status, updated_at
+        FROM ingestion_files
+        ORDER BY source_kind, path
+    """).fetchall()
+    ingestion_status = [{
+        "source_kind": r["source_kind"],
+        "path": Path(r["path"]).name,
+        "file_size": r["file_size"],
+        "offset": r["offset"],
+        "last_status": r["last_status"],
+        "updated_at": r["updated_at"],
+    } for r in ingestion_rows]
+
     conn.close()
 
     return {
-        "all_models":      all_models,
+        "all_models":      sorted(set(all_models + [r["model"] for r in codex_model_rows])),
         "daily_by_model":  daily_by_model,
         "hourly_by_model": hourly_by_model,
         "sessions_all":    sessions_all,
         "subagent_by_type": subagent_by_type,
         "top_dispatches":  top_dispatches,
+        "codex_models":    [r["model"] for r in codex_model_rows],
+        "codex_daily_by_model": codex_daily_by_model,
+        "codex_sessions_all": codex_sessions_all,
+        "quota_snapshots": quota_snapshots,
+        "ingestion_status": ingestion_status,
         "generated_at":    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -431,6 +534,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .chart-card.collapsed .chart-header > *:not(h2),
   .table-card.collapsed > *:not(.section-title):not(.section-header),
   .table-card.collapsed .section-header > *:not(.section-title) { display: none; }
+  .agent-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .agent-kpi { background: var(--raised); border: 1px solid var(--border); border-radius: 7px; padding: 14px; }
+  .agent-kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; }
+  .agent-kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .agent-empty { color: var(--muted); padding: 12px 0; }
 
   @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } }
 </style>
@@ -489,6 +598,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button class="jump-link" data-target="sec-models">By Model</button>
       <button class="jump-link" data-target="sec-projects">Top Projects</button>
       <button class="jump-link" data-target="sec-subagents">Subagents</button>
+      <button class="jump-link" data-target="sec-agent-usage">Agent Usage</button>
+      <button class="jump-link" data-target="sec-codex-tokens">Codex Tokens</button>
     </div>
   </div>
   <div class="jump-menu jump-menu-end">
@@ -508,6 +619,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <div class="container">
   <div class="stats-row" id="stats-row"></div>
+  <div class="chart-card wide" id="sec-agent-usage" data-card="agent-usage">
+    <div class="chart-header"><h2><span class="card-caret">&#9656;</span>Agent Usage</h2><div class="chart-header-right"><button class="export-btn" onclick="exportQuotaCSV()" title="Export filtered quota snapshots">&#x2913; CSV</button></div></div>
+    <div class="agent-kpi-grid" id="agent-kpis"></div>
+    <div class="chart-wrap"><canvas id="chart-quota"></canvas></div>
+    <div class="chart-day-count" id="quota-meta"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-tokens" data-card="codex-tokens">
+    <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
+    <div class="agent-kpi-grid" id="codex-kpis"></div>
+    <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
+  </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
       <h2><span class="card-caret">&#9656;</span><span id="daily-chart-title">Daily Token Usage</span></h2>
@@ -660,6 +782,8 @@ let lastByProject = [];
 let lastByProjectBranch = [];
 let lastFilteredDispatches = [];
 let sessionSortDir = 'desc';
+let lastCodexRows = [];
+let lastQuotaRows = [];
 
 // Tables reveal rows in steps: 10 -> 25 -> 50, capped at 50 because rendering
 // more than that visibly hurts performance. Past 50 the footer offers a
@@ -1293,6 +1417,7 @@ function applyFilter() {
   document.getElementById('subagent-chart-title').textContent = 'Subagent Tokens by Type \u2014 ' + RANGE_LABELS[selectedRange];
 
   renderStats(totals);
+  renderAgentUsage(start, end);
   renderDailyChart(daily);
   renderHourlyChart(hourlyAgg);
   renderModelChart(byModel);
@@ -1308,6 +1433,95 @@ function applyFilter() {
   renderModelCostTable(lastByModel);
   renderProjectCostTable(lastByProject);
   renderProjectBranchCostTable(lastByProjectBranch);
+}
+
+function renderAgentUsage(start, end) {
+  const codexRows = (rawData.codex_daily_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  lastCodexRows = codexRows;
+  const codexByDay = {};
+  for (const row of codexRows) {
+    if (!codexByDay[row.day]) codexByDay[row.day] = { day: row.day, input: 0, cached_input: 0, output: 0, reasoning_output: 0, total: 0, turns: 0 };
+    const day = codexByDay[row.day];
+    day.input += row.input; day.cached_input += row.cached_input;
+    day.output += row.output; day.reasoning_output += row.reasoning_output;
+    day.total += row.total; day.turns += row.turns;
+  }
+  const codexDays = Object.values(codexByDay).sort((a, b) => a.day.localeCompare(b.day));
+  const codexTotal = codexDays.reduce((sum, row) => sum + row.total, 0);
+  const codexKpis = document.getElementById('codex-kpis');
+  codexKpis.innerHTML = [
+    ['Total tokens', fmt(codexTotal), RANGE_LABELS[selectedRange]],
+    ['Input', fmt(codexDays.reduce((s, r) => s + r.input, 0)), 'including cached input separately'],
+    ['Output', fmt(codexDays.reduce((s, r) => s + r.output, 0)), 'generated tokens'],
+    ['Turns', fmt(codexDays.reduce((s, r) => s + r.turns, 0)), 'Codex token events'],
+  ].map(([label, value, sub]) => `<div class="agent-kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`).join('');
+  if (charts.codex) charts.codex.destroy();
+  charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
+    type: 'bar',
+    data: { labels: codexDays.map(r => r.day), datasets: [
+      { label: 'Input', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input },
+      { label: 'Output', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output },
+      { label: 'Reasoning output', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple },
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, scales: {
+      x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
+      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis }, grid: { color: C.border } },
+    }, plugins: { legend: { labels: { color: C.axis } } } }
+  });
+
+  const quotaRows = (rawData.quota_snapshots || []).filter(r =>
+    (!start || r.captured_at.slice(0, 10) >= start) && (!end || r.captured_at.slice(0, 10) <= end)
+  );
+  lastQuotaRows = quotaRows;
+  const latest = {};
+  for (const row of quotaRows) {
+    const key = row.provider + ':' + row.window_name;
+    if (!latest[key] || row.captured_at > latest[key].captured_at) latest[key] = row;
+  }
+  const quotaKpis = document.getElementById('agent-kpis');
+  const latestRows = Object.values(latest).sort((a, b) => (a.provider + a.window_name).localeCompare(b.provider + b.window_name));
+  quotaKpis.innerHTML = latestRows.length ? latestRows.map(row => {
+    const ageMs = row.captured_at ? Math.max(0, Date.now() - new Date(row.captured_at).getTime()) : Infinity;
+    const stale = ageMs > 5 * 60 * 1000;
+    const value = row.available === false || row.used_percent == null ? 'Unavailable' : row.used_percent.toFixed(1) + '% used' + (stale ? ' · stale' : '');
+    const age = row.captured_at ? new Date(row.captured_at).toLocaleString() : 'unknown time';
+    const reset = row.reset_at ? 'Reset ' + new Date(row.reset_at).toLocaleString() : 'No reset time';
+    return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · ${esc(age)}<br>${esc(reset)}</div></div>`;
+  }).join('') : '<div class="agent-empty">No quota snapshots available. Install or run UsageTray to provide sanitized history.</div>';
+  const quotaLabels = [...new Set(quotaRows.map(r => r.captured_at))].sort();
+  const quotaKeys = [...new Set(quotaRows.map(r => r.provider + ':' + r.window_name))].sort();
+  const quotaColors = [C.blue, C.accent, C.green, C.purple, C.amber, C.teal];
+  if (charts.quota) charts.quota.destroy();
+  charts.quota = new Chart(document.getElementById('chart-quota').getContext('2d'), {
+    type: 'line',
+    data: { labels: quotaLabels, datasets: quotaKeys.map((key, i) => {
+      const [provider, window] = key.split(':');
+      const values = quotaLabels.map(label => {
+        const row = quotaRows.find(r => r.captured_at === label && r.provider === provider && r.window_name === window);
+        return row && row.available !== false ? row.used_percent : null;
+      });
+      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', spanGaps: false, tension: 0.2 };
+    })},
+    options: { responsive: true, maintainAspectRatio: false, scales: {
+      x: { ticks: { color: C.axis }, grid: { color: C.border } },
+      y: { min: 0, max: 100, ticks: { color: C.axis, callback: value => value + '%' }, grid: { color: C.border } },
+    }, plugins: { legend: { labels: { color: C.axis } } } }
+  });
+  document.getElementById('quota-meta').textContent = quotaRows.length ? `${quotaRows.length} snapshot rows · gaps are left blank` : '';
+}
+
+function exportCodexCSV() {
+  const header = ['Day', 'Model', 'Input', 'Cached Input', 'Output', 'Reasoning Output', 'Total', 'Turns'];
+  const rows = lastCodexRows.map(r => [r.day, r.model, r.input, r.cached_input, r.output, r.reasoning_output, r.total, r.turns]);
+  downloadCSV('codex_tokens', header, rows);
+}
+
+function exportQuotaCSV() {
+  const header = ['Captured At', 'Provider', 'Window', 'Available', 'Used %', 'Remaining %', 'Reset At', 'Source', 'Error'];
+  const rows = lastQuotaRows.map(r => [r.captured_at, r.provider, r.window_name, r.available, r.used_percent ?? '', r.remaining_percent ?? '', r.reset_at || '', r.source || '', r.error_code || '']);
+  downloadCSV('quota_snapshots', header, rows);
 }
 
 // ── Renderers ──────────────────────────────────────────────────────────────
@@ -1947,7 +2161,7 @@ async function loadData() {
         btn.classList.toggle('active', btn.dataset.tz === hourlyTZ)
       );
       // Build model filter (reads URL for model selection too)
-      buildFilterUI(d.all_models);
+      buildFilterUI([...new Set([...(d.all_models || []), ...(d.codex_models || [])])]);
       updateSortIcons();
       updateModelSortIcons();
       updateProjectSortIcons();
@@ -2233,13 +2447,60 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
-        elif path == "/api/data":
+        elif path in ("/api/data", "/api/token-data", "/api/quota-data", "/api/status"):
             # Pass DB_PATH explicitly: get_dashboard_data's default arg is frozen
             # to the original module global at def time, so a bare call would ignore
             # a monkey-patched dashboard.DB_PATH (same contract as /api/rescan). This
             # also keeps the dashboard reading the configured DB rather than a stale
             # path captured at import.
             data = get_dashboard_data(DB_PATH)
+            if "error" not in data and path == "/api/token-data":
+                query = parse_qs(urlparse(self.path).query)
+                provider = query.get("provider", ["all"])[0]
+                model = query.get("model", [""])[0]
+                start = query.get("from", [""])[0]
+                end = query.get("to", [""])[0]
+
+                def in_range(day):
+                    return (not start or day >= start) and (not end or day <= end)
+
+                claude_daily = [r for r in data["daily_by_model"] if in_range(r["day"])
+                                and (not model or r["model"] == model)]
+                codex_daily = [r for r in data["codex_daily_by_model"] if in_range(r["day"])
+                               and (not model or r["model"] == model)]
+                data = {
+                    "provider": provider,
+                    "model": model or None,
+                    "from": start or None,
+                    "to": end or None,
+                    "claude": claude_daily if provider in ("all", "claude") else [],
+                    "codex": codex_daily if provider in ("all", "codex") else [],
+                    "claude_sessions": data["sessions_all"] if provider in ("all", "claude") else [],
+                    "codex_sessions": data["codex_sessions_all"] if provider in ("all", "codex") else [],
+                }
+            elif "error" not in data and path == "/api/quota-data":
+                query = parse_qs(urlparse(self.path).query)
+                provider = query.get("provider", ["all"])[0]
+                start = query.get("from", [""])[0]
+                end = query.get("to", [""])[0]
+                data = {
+                    "provider": provider,
+                    "from": start or None,
+                    "to": end or None,
+                    "snapshots": [
+                        row for row in data["quota_snapshots"]
+                        if (provider == "all" or row["provider"] == provider)
+                        and (not start or row["captured_at"][:10] >= start)
+                        and (not end or row["captured_at"][:10] <= end)
+                    ],
+                }
+            elif "error" not in data and path == "/api/status":
+                data = {
+                    "generated_at": data["generated_at"],
+                    "ingestion_status": data["ingestion_status"],
+                    "codex_models": data["codex_models"],
+                    "quota_snapshot_count": len(data["quota_snapshots"]),
+                }
             body = json.dumps(data).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -2281,6 +2542,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 db_path=db_path,
                 projects_dirs=scanner.DEFAULT_PROJECTS_DIRS,
                 verbose=False,
+                include_agent_sources=(db_path == default_db_path()),
             )
             body = json.dumps(result).encode("utf-8")
             self.send_response(200)

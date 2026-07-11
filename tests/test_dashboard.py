@@ -319,6 +319,13 @@ class TestDashboardHTTP(unittest.TestCase):
             # Should have expected keys (or error if no DB)
             self.assertTrue("all_models" in data or "error" in data)
 
+    def test_agent_usage_api_routes_return_json(self):
+        for route in ("/api/token-data?provider=codex", "/api/quota-data?provider=claude", "/api/status"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{route}") as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("application/json", resp.headers["Content-Type"])
+                self.assertIsInstance(json.loads(resp.read()), dict)
+
     def test_api_rescan_returns_json(self):
         url = f"http://127.0.0.1:{self.port}/api/rescan"
         req = urllib.request.Request(url, method="POST")

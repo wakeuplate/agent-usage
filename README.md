@@ -100,7 +100,7 @@ The script builds the image, then runs the container with:
 > On macOS/Linux, use `python3` instead of `python` in all commands below. If you installed via Homebrew, replace `python cli.py` with `claude-usage`.
 
 ```
-# Scan JSONL files and populate the database (~/.claude/usage.db)
+# Scan JSONL files and populate the Agent Usage database
 python cli.py scan
 
 # Show today's usage summary by model (in terminal)
@@ -140,7 +140,7 @@ Claude Code writes one JSONL file per session to `~/.claude/projects/`. Each lin
 - `message.usage.cache_read_input_tokens` — tokens served from prompt cache
 - `message.model` — the model used (e.g. `claude-sonnet-4-6`)
 
-`scanner.py` parses those files and stores the data in a SQLite database at `~/.claude/usage.db`.
+`scanner.py` parses those files and stores the data in an independent SQLite database. On Windows the default is `%LOCALAPPDATA%\\AgentUsage\\usage.db`; set `AGENT_USAGE_DB` to override it. The application never migrates or writes the upstream `~/.claude/usage.db`.
 
 `dashboard.py` serves a single-page dashboard on `localhost:8080` with Chart.js charts (loaded from CDN). It auto-refreshes every 30 seconds and supports model filtering and a date-range dropdown with bookmarkable URLs. A sticky section nav jumps between sections, and every chart/table can be collapsed (remembered across reloads). The bind address and port can be configured with the `--host` and `--port` flags, or the `HOST` and `PORT` environment variables (defaults: `localhost`, `8080`).
 
@@ -187,7 +187,7 @@ See [vscode-extension/README.md](vscode-extension/README.md) for settings, comma
 
 | File | Purpose |
 |------|---------|
-| `scanner.py` | Parses JSONL transcripts, writes to `~/.claude/usage.db` |
+| `scanner.py` | Parses JSONL transcripts and writes to the independent Agent Usage database |
 | `dashboard.py` | HTTP server + single-page HTML/JS dashboard |
 | `cli.py` | `scan`, `today`, `stats`, `dashboard` commands |
 | `Formula/claude-usage.rb` | Homebrew formula — install with `brew tap phuryn/claude-usage` then `brew install phuryn/claude-usage/claude-usage` |

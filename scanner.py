@@ -9,6 +9,8 @@ import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
 
+from agent_usage_store import default_db_path, init_agent_schema
+
 # Single source of truth for the app version reported by the CLI (`--version`)
 # and the dashboard footer. CHANGELOG.md is the canonical version reference, but
 # it isn't bundled into the .vsix — only the three Python files are — so the
@@ -19,7 +21,7 @@ VERSION = "1.5.5"
 
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 XCODE_PROJECTS_DIR = Path.home() / "Library" / "Developer" / "Xcode" / "CodingAssistant" / "ClaudeAgentConfig" / "projects"
-DB_PATH = Path(os.environ.get("CLAUDE_USAGE_DB", Path.home() / ".claude" / "usage.db"))
+DB_PATH = default_db_path()
 DEFAULT_PROJECTS_DIRS = [PROJECTS_DIR, XCODE_PROJECTS_DIR]
 
 # Higher number = higher priority when choosing a session's primary model.
@@ -129,6 +131,7 @@ def init_db(conn):
         ON turns(message_id) WHERE message_id IS NOT NULL AND message_id != ''
     """)
     conn.commit()
+    init_agent_schema(conn)
 
 
 def _ensure_column(conn, table, column, decl):
@@ -573,7 +576,7 @@ def insert_turns(conn, turns):
     ])
 
 
-def scan(projects_dir=None, projects_dirs=None, db_path=DB_PATH, verbose=True):
+def scan(projects_dir=None, projects_dirs=None, db_path=DB_PATH, verbose=True, include_agent_sources=False):
     conn = get_db(db_path)
     init_db(conn)
 
@@ -808,6 +811,14 @@ def scan(projects_dir=None, projects_dirs=None, db_path=DB_PATH, verbose=True):
         """)
         conn.commit()
 
+    # Agent Usage extensions are enabled only for the normal application scan.
+    # Tests and callers that pass an explicit Claude directory remain isolated
+    # from real Codex or UsageTray files.
+    agent_sources = None
+    if include_agent_sources:
+        from agent_usage_ingest import ingest_local_sources
+        agent_sources = ingest_local_sources(conn, verbose=verbose)
+
     if verbose:
         print(f"\nScan complete:")
         print(f"  New files:     {new_files}")
@@ -818,7 +829,8 @@ def scan(projects_dir=None, projects_dirs=None, db_path=DB_PATH, verbose=True):
 
     conn.close()
     return {"new": new_files, "updated": updated_files, "skipped": skipped_files,
-            "turns": total_turns, "sessions": len(total_sessions)}
+            "turns": total_turns, "sessions": len(total_sessions),
+            "agent_sources": agent_sources}
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 0–1: bootstrap and data-source/safety spike.
+Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 
 ## Completed
 
@@ -12,14 +12,16 @@ Phase 0–1: bootstrap and data-source/safety spike.
 - Confirmed the project database overlay: `%LOCALAPPDATA%\\AgentUsage\\usage.db`.
 - Added synthetic fixtures and the Phase 1 data contract.
 - Recorded the upstream test baseline and the UsageTray safety findings in `docs/phase1-safety-report.md`.
+- Added independent Codex/quota tables, incremental adapters, API payloads, and dashboard sections for Phase 2–4.
+- Recorded the Phase 2–4 implementation and test evidence in `docs/phase2-4-report.md`.
 
 ## In progress
 
-- Phase 1 report is ready for daytime user review.
+- Phase 2–4 implementation and regression verification are complete.
 
 ## Next checkpoint
 
-Stop after Phase 1 and wait for daytime user review. Do not start Phase 2 or implement the built-in collector in this goal.
+This goal stops after Phase 4. Built-in Claude quota collection, full Traditional Chinese localization, and publication remain outside this goal. The next checkpoint is daytime visual and real-data review.
 
 ## Decision recorded
 
@@ -27,6 +29,6 @@ User accepts the read-only Claude quota collector trade-off. The undocumented en
 
 ## Guardrails
 
-- No Phase 2 implementation in this goal.
+- No built-in Claude quota collector, credential refresh, or credential writeback in this goal.
 - No changes to `usage-tray`, `claude-usage-zh`, `C:\\Users\\user\\.claude\\`, GitHub remotes, or credentials.
 - No real user data in the repository.

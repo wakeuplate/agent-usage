@@ -15,8 +15,9 @@ from pathlib import Path
 from datetime import datetime, date, timedelta
 
 from scanner import VERSION
+from agent_usage_store import default_db_path, init_agent_schema
 
-DB_PATH = Path(os.environ.get("CLAUDE_USAGE_DB", Path.home() / ".claude" / "usage.db"))
+DB_PATH = default_db_path()
 
 PRICING = {
     # Fable / Mythos — Anthropic's most capable class, priced at 2x Opus.
@@ -93,6 +94,7 @@ def require_db():
     # no-op once migrated. Mirrors get_dashboard_data in dashboard.py.
     from scanner import init_db
     init_db(conn)
+    init_agent_schema(conn)
     return conn
 
 
@@ -100,7 +102,10 @@ def require_db():
 
 def cmd_scan(projects_dir=None):
     from scanner import scan
-    scan(projects_dir=Path(projects_dir) if projects_dir else None)
+    scan(
+        projects_dir=Path(projects_dir) if projects_dir else None,
+        include_agent_sources=not bool(projects_dir),
+    )
 
 
 def cmd_today():
