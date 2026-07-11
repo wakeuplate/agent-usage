@@ -21,6 +21,10 @@ Phase 0–1: bootstrap and data-source/safety spike.
 
 Stop after Phase 1 and wait for daytime user review. Do not start Phase 2 or implement the built-in collector in this goal.
 
+## Decision recorded
+
+User accepts the read-only Claude quota collector trade-off. The undocumented endpoint may change or fail; this affects only Claude quota freshness, not token history. Local installs prefer fresh UsageTray sanitized snapshots and do not duplicate quota requests.
+
 ## Guardrails
 
 - No Phase 2 implementation in this goal.

@@ -16,6 +16,12 @@ Available as a **web app** (`python cli.py dashboard`) and as a [**VS Code exten
 
 ---
 
+## Quota data limitation
+
+The optional Claude quota panel uses the same read-only approach used by UsageTray: it reads the existing local Claude login state in memory and requests the current usage window from Claude's OAuth usage endpoint. That endpoint is not a publicly documented, long-term stability guarantee. Claude may change or disable it, or the login state may expire.
+
+If that happens, only the Claude quota panel becomes unavailable or stale. Token history and the rest of the dashboard continue to work. This project does not automatically refresh or write back Claude credentials. When UsageTray is installed, Agent Usage prefers its fresh sanitized snapshot and avoids an extra quota request. Quota collection is best-effort and must not be treated as an official billing or account record.
+
 ## What this tracks
 
 Works on **API, Pro, and Max plans** — Claude Code writes local usage logs regardless of subscription type. This tool reads those logs and gives you visibility that Anthropic's UI doesn't provide.

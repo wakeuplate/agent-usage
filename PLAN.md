@@ -564,3 +564,9 @@ Quota 使用率
 4. Phase 1 checkpoint 後停止，等待使用者驗收；不得自動進入 Phase 2。
 
 本計畫確認不等於授權 push、發布、修改 UsageTray、修改舊專案或寫入 credential。
+
+## 14. 已確認的 quota 風險決策
+
+使用者已確認接受以下交換：Agent Usage 可以用 read-only credential 與已由 UsageTray 驗證的 undocumented Claude usage endpoint 自行取得 quota；代價是該 endpoint 未來可能改變或失效，屆時只影響 Claude quota 顯示，不影響 token 歷史與其他 dashboard 功能。
+
+本機使用情境優先讀取 UsageTray 的新鮮 sanitized snapshot，不重複發出 quota 請求。內建 collector 不自動 refresh、不寫回 credential，也不把 quota 當成官方帳務紀錄。
