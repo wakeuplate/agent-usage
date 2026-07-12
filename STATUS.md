@@ -27,6 +27,7 @@ Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 - Completed the main Traditional Chinese UI pass: date-range controls, chart titles, legends, axis labels, quota tooltips, Codex KPI text, and model-table headers now use the project’s established 繁中 terminology.
 - Added a deterministic 用量摘要 panel that compares Claude／Codex totals, share, peak day, top projects, and current quota peak under the active filters.
 - Added Codex hourly token aggregation and an average-per-hour chart using the event timestamps already present in Codex JSONL.
+- Completed a full-page consistency pass: aligned nested card surfaces, toned down Codex ratio metadata, added dark color-scheme and tabular numerals, and removed redundant Codex chart footers.
 
 ## Next checkpoint
 
