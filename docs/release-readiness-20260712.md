@@ -21,6 +21,5 @@ This batch hardens the current Agent Usage Dashboard without enabling the deferr
 ## Remaining decisions before publication
 
 - Decide whether Codex project labels should be shown as the final two path components or replaced with a user-configurable naming rule.
-- Decide whether to add a separately versioned Codex API pricing contract; subscription quota credits must not be mixed with API prices.
+- The dashboard now includes a separately labelled Codex credit estimate; decide later whether to support additional/legacy workspace rate cards.
 - Review the real-data dashboard visually, then decide whether to proceed with packaging or GitHub publication.
-

@@ -896,6 +896,33 @@ const PRICING = {
   'claude-haiku-4-5':  { input:  1.00, output:  5.00, cache_write:  1.25, cache_read: 0.10 },
 };
 
+// Codex token-based rate card, expressed as credits per 1M tokens.
+// Credits are not converted to dollars: the applicable credit purchase and
+// subscription rules depend on the user's ChatGPT workspace and plan.
+const CODEX_CREDIT_RATES = {
+  'gpt-5.5': { input: 125, cached_input: 12.5, output: 750 },
+  'gpt-5.4': { input: 62.5, cached_input: 6.25, output: 375 },
+  'gpt-5.6-sol': { input: 125, cached_input: 12.5, output: 750 },
+  'gpt-5.6-terra': { input: 62.5, cached_input: 6.25, output: 375 },
+};
+
+function getCodexCreditRate(model) {
+  if (!model) return null;
+  const key = model.toLowerCase();
+  if (CODEX_CREDIT_RATES[key]) return CODEX_CREDIT_RATES[key];
+  for (const name of Object.keys(CODEX_CREDIT_RATES)) {
+    if (key.startsWith(name)) return CODEX_CREDIT_RATES[name];
+  }
+  return null;
+}
+
+function calcCodexCredits(model, input, cachedInput, output) {
+  const rate = getCodexCreditRate(model);
+  if (!rate) return null;
+  const uncachedInput = Math.max(0, input - cachedInput);
+  return (uncachedInput * rate.input + cachedInput * rate.cached_input + output * rate.output) / 1e6;
+}
+
 function isBillable(model) {
   if (!model) return false;
   const m = model.toLowerCase();
@@ -1421,12 +1448,18 @@ function renderAgentUsage(start, end) {
   }
   const codexDays = Object.values(codexByDay).sort((a, b) => a.day.localeCompare(b.day));
   const codexTotal = codexDays.reduce((sum, row) => sum + row.total, 0);
+  const codexCredits = codexRows.reduce((sum, row) => {
+    const credits = calcCodexCredits(row.model, row.input, row.cached_input, row.output);
+    return sum + (credits == null ? 0 : credits);
+  }, 0);
+  const pricedCodexRows = codexRows.filter(row => calcCodexCredits(row.model, row.input, row.cached_input, row.output) != null).length;
   const codexKpis = document.getElementById('codex-kpis');
   codexKpis.innerHTML = [
     ['Total tokens', fmt(codexTotal), RANGE_LABELS[selectedRange]],
     ['Input', fmt(codexDays.reduce((s, r) => s + r.input, 0)), 'including cached input separately'],
     ['Output', fmt(codexDays.reduce((s, r) => s + r.output, 0)), 'generated tokens'],
     ['Turns', fmt(codexDays.reduce((s, r) => s + r.turns, 0)), 'Codex token events'],
+    ['Estimated credits', codexCredits.toFixed(2), pricedCodexRows ? `${pricedCodexRows} priced token rows · OpenAI Codex rate card` : 'no matching rate card'],
   ].map(([label, value, sub]) => `<div class="agent-kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`).join('');
   if (charts.codex) charts.codex.destroy();
   charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
@@ -1500,9 +1533,12 @@ function renderCodexModelChart(rows) {
   if (charts.codexModel) charts.codexModel.destroy();
   const totals = {};
   for (const row of rows) {
-    if (!totals[row.model]) totals[row.model] = { total: 0, turns: 0 };
+    if (!totals[row.model]) totals[row.model] = { total: 0, turns: 0, input: 0, cached_input: 0, output: 0 };
     totals[row.model].total += row.total || 0;
     totals[row.model].turns += row.turns || 0;
+    totals[row.model].input += row.input || 0;
+    totals[row.model].cached_input += row.cached_input || 0;
+    totals[row.model].output += row.output || 0;
   }
   const models = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
   const foot = document.getElementById('codex-model-foot');
@@ -1510,13 +1546,18 @@ function renderCodexModelChart(rows) {
     if (foot) foot.textContent = 'No Codex model data available';
     return;
   }
-  if (foot) foot.textContent = `${models.length} models · token usage only · Codex pricing is not configured`;
+  const priced = models.filter(model => getCodexCreditRate(model));
+  if (foot) foot.textContent = `${models.length} models · ${priced.length} with token rates · credits only, not USD`;
   charts.codexModel = new Chart(document.getElementById('chart-codex-model').getContext('2d'), {
     type: 'doughnut',
     data: { labels: models, datasets: [{ data: models.map(model => totals[model].total), backgroundColor: MODEL_COLORS, hoverBackgroundColor: MODEL_COLORS, hoverOffset: 8, borderWidth: 2, borderColor: C.card }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: {
       legend: { position: 'bottom', labels: { color: C.axis, boxWidth: 12, font: { size: 11 } } },
-      tooltip: { callbacks: { label: item => ` ${item.label}: ${fmt(item.raw)} tokens · ${fmt(totals[item.label].turns)} turns` } },
+      tooltip: { callbacks: { label: item => {
+        const model = item.label;
+        const credits = calcCodexCredits(model, totals[model].input || 0, totals[model].cached_input || 0, totals[model].output || 0);
+        return ` ${model}: ${fmt(item.raw)} tokens · ${fmt(totals[model].turns)} turns${credits == null ? '' : ` · ${credits.toFixed(2)} credits`}`;
+      } } },
     } }
   });
 }

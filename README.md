@@ -148,7 +148,7 @@ Claude Code writes one JSONL file per session to `~/.claude/projects/`. Each lin
 
 When Codex session JSONL files are available under `~/.codex/sessions/`, Agent Usage reads token-count events into its independent database. The Codex section reports daily tokens and model/project breakdowns. Project names are compact labels derived from the session working directory (`cwd`); the full path is not exposed in the dashboard or exported data. Existing events are re-checked on the next scan so the project label can be backfilled after an upgrade.
 
-Codex subscription quotas and API prices are intentionally not estimated. Subscription credit rules and API billing rates are separate products and can change independently; the dashboard shows Codex token counts only until an explicit pricing contract is added.
+Codex usage can also show an estimated **credit** total using the OpenAI Codex token-based rate card. This is credits, not USD and not a statement of your included subscription balance. Models without a known rate remain unpriced; the rate card can differ for legacy Enterprise workspaces.
 
 ---
 
