@@ -1,0 +1,23 @@
+{
+  "session_id": "synthetic-session-001",
+  "turns": [
+    {
+      "event_id": "synthetic-token-001",
+      "model": "gpt-5-codex",
+      "input_tokens": 100,
+      "cached_input_tokens": 40,
+      "output_tokens": 20,
+      "reasoning_output_tokens": 8,
+      "total_tokens": 120
+    },
+    {
+      "event_id": "synthetic-token-002",
+      "model": "gpt-5-mini",
+      "input_tokens": 200,
+      "cached_input_tokens": 0,
+      "output_tokens": 30,
+      "reasoning_output_tokens": 4,
+      "total_tokens": 230
+    }
+  ]
+}

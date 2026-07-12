@@ -246,9 +246,9 @@ class TestNonBillableModelFallback(unittest.TestCase):
     must fall back to ALL models so the dashboard isn't blank."""
 
     def test_readurlmodels_fallback_in_html_template(self):
-        # The fallback logic is JS; we assert the source contains the guard so
-        # a future refactor doesn't silently remove it.
-        self.assertIn("billable.length ? billable : allModels", HTML_TEMPLATE)
+        # Agent Usage combines providers, so the default model selection must
+        # include both Claude and Codex models.
+        self.assertIn("return new Set(allModels);", HTML_TEMPLATE)
 
 
 class TestDashboardHTTP(unittest.TestCase):
@@ -300,7 +300,7 @@ class TestDashboardHTTP(unittest.TestCase):
         for qs in ("?range=all", "?range=30d&models=claude-opus-4-7"):
             with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/{qs}") as resp:
                 self.assertEqual(resp.status, 200)
-                self.assertIn(b"Claude Code Usage", resp.read())
+                self.assertIn(b"Agent Usage Dashboard", resp.read())
 
     def test_api_data_with_query_string(self):
         # /api/data is fetched without query parameters today, but the route
@@ -318,6 +318,13 @@ class TestDashboardHTTP(unittest.TestCase):
             data = json.loads(resp.read())
             # Should have expected keys (or error if no DB)
             self.assertTrue("all_models" in data or "error" in data)
+
+    def test_agent_usage_api_routes_return_json(self):
+        for route in ("/api/token-data?provider=codex", "/api/quota-data?provider=claude", "/api/status"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{route}") as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("application/json", resp.headers["Content-Type"])
+                self.assertIsInstance(json.loads(resp.read()), dict)
 
     def test_api_rescan_returns_json(self):
         url = f"http://127.0.0.1:{self.port}/api/rescan"
@@ -428,6 +435,12 @@ class TestHTMLTemplate(unittest.TestCase):
         self.assertIn('data-tz="local"', HTML_TEMPLATE)
         self.assertIn('data-tz="utc"', HTML_TEMPLATE)
 
+    def test_quota_trends_are_split_by_window(self):
+        self.assertIn('id="chart-quota-five-hour"', HTML_TEMPLATE)
+        self.assertIn('id="chart-quota-weekly"', HTML_TEMPLATE)
+        self.assertIn("renderQuotaWindowChart('five_hour'", HTML_TEMPLATE)
+        self.assertIn("renderQuotaWindowChart('weekly'", HTML_TEMPLATE)
+
     def test_hourly_peak_hour_constants(self):
         """Peak-hour set covers UTC 12–17 (Mon–Fri 05:00–11:00 PT)."""
         self.assertIn('PEAK_HOURS_UTC', HTML_TEMPLATE)
@@ -451,12 +464,10 @@ class TestHTMLTemplate(unittest.TestCase):
         self.assertIn("function initFooterMeta(", HTML_TEMPLATE)
         self.assertIn("function checkForUpdate(", HTML_TEMPLATE)
 
-    def test_update_check_is_surface_gated(self):
-        """The GitHub update check and the extension promo are web-only: both
-        guard on surface !== 'vscode' so the embedded panel stays quiet."""
-        self.assertIn("APP_CONFIG.surface !== 'vscode'", HTML_TEMPLATE)
-        # The update check hits GitHub's public releases API, not any usage data.
-        self.assertIn("api.github.com/repos/phuryn/claude-usage/releases/latest", HTML_TEMPLATE)
+    def test_update_check_uses_public_agent_usage_releases(self):
+        """The update check uses only public release metadata for this repo."""
+        self.assertIn("api.github.com/repos/wakeuplate/agent-usage/releases/latest", HTML_TEMPLATE)
+        self.assertNotIn("Get the VS Code extension", HTML_TEMPLATE)
 
 
 class TestPricingParity(unittest.TestCase):

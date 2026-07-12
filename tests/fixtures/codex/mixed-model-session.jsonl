@@ -1,0 +1,8 @@
+{"timestamp":"2026-07-12T00:00:00Z","type":"session_meta","payload":{"id":"synthetic-session-001","cwd":"C:\\synthetic\\agent-usage"}}
+{"timestamp":"2026-07-12T00:00:01Z","type":"thread_settings_applied","payload":{"thread_settings":{"model":"gpt-5-codex"}}}
+{"timestamp":"2026-07-12T00:00:05Z","type":"response_item","payload":{"model":"gpt-5-codex","id":"synthetic-response-001"}}
+{"timestamp":"2026-07-12T00:00:10Z","type":"token_count","payload":{"info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":20,"reasoning_output_tokens":8,"total_tokens":120}}},"event_id":"synthetic-token-001"}
+{"timestamp":"2026-07-12T00:01:00Z","type":"thread_settings_applied","payload":{"thread_settings":{"model":"gpt-5-mini"}}}
+{"timestamp":"2026-07-12T00:01:05Z","type":"response_item","payload":{"model":"gpt-5-mini","id":"synthetic-response-002"}}
+{"timestamp":"2026-07-12T00:01:10Z","type":"token_count","payload":{"info":{"last_token_usage":{"input_tokens":200,"cached_input_tokens":0,"output_tokens":30,"reasoning_output_tokens":4,"total_tokens":230}}},"event_id":"synthetic-token-002"}
+{"timestamp":"2026-07-12T00:01:20Z","type":"future_unknown_event","payload":{"safe":"ignored"}}

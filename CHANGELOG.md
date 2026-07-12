@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Agent Usage Dashboard
+
+- Added independent Codex token ingestion with project attribution from sanitized session working-directory metadata.
+- Added a Codex · By Project token chart and migration-safe backfill for existing Codex events.
+- Added Codex estimated credits using the OpenAI token-based rate card; values are shown as credits, not USD or actual subscription billing.
+- Added Codex daily, model, project, session, and average-hourly token views where local event data supports them.
+- Added UsageTray-compatible quota snapshots, split five-hour and weekly trends, and a cross-agent usage summary.
+- Completed the Traditional Chinese dashboard localization and a full-page visual consistency pass.
+
 ## v1.5.5 — 2026-07-10
 
 ### Dashboard

@@ -15,8 +15,9 @@ from pathlib import Path
 from datetime import datetime, date, timedelta
 
 from scanner import VERSION
+from agent_usage_store import default_db_path, init_agent_schema
 
-DB_PATH = Path(os.environ.get("CLAUDE_USAGE_DB", Path.home() / ".claude" / "usage.db"))
+DB_PATH = default_db_path()
 
 PRICING = {
     # Fable / Mythos — Anthropic's most capable class, priced at 2x Opus.
@@ -93,6 +94,7 @@ def require_db():
     # no-op once migrated. Mirrors get_dashboard_data in dashboard.py.
     from scanner import init_db
     init_db(conn)
+    init_agent_schema(conn)
     return conn
 
 
@@ -100,7 +102,10 @@ def require_db():
 
 def cmd_scan(projects_dir=None):
     from scanner import scan
-    scan(projects_dir=Path(projects_dir) if projects_dir else None)
+    scan(
+        projects_dir=Path(projects_dir) if projects_dir else None,
+        include_agent_sources=not bool(projects_dir),
+    )
 
 
 def cmd_today():
@@ -406,8 +411,8 @@ def cmd_dashboard(projects_dir=None, host=None, port=None, no_browser=False, sur
     # Bind and serve the port *first*, then scan in the background. A cold scan
     # over a large ~/.claude/projects backlog can take well over a minute, and
     # the VS Code extension kills the process if it doesn't answer /api/data
-    # within ~10s (see vscode-extension/src/server-manager.ts). Serving up front
-    # means the port is live immediately; the dashboard shows whatever's already
+    # before the scan completes. Serving up front means the port is live
+    # immediately; the dashboard shows whatever's already
     # in the DB and auto-refreshes as the background scan commits new data.
     #
     # Capture cmd_scan into a local so the background thread closes over the

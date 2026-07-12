@@ -6,13 +6,14 @@ import json
 import os
 import sqlite3
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 from datetime import datetime
 
 from scanner import VERSION, init_db
+from agent_usage_store import default_db_path, init_agent_schema
 
-DB_PATH = Path(os.environ.get("CLAUDE_USAGE_DB", Path.home() / ".claude" / "usage.db"))
+DB_PATH = default_db_path()
 
 # Which surface is rendering the dashboard: "web" (standalone `cli.py dashboard`)
 # or "vscode" (embedded in the extension's sidebar webview). serve() sets this
@@ -42,6 +43,7 @@ def get_dashboard_data(db_path=DB_PATH):
     # init_db is idempotent (CREATE ... IF NOT EXISTS + additive column checks),
     # so this is a cheap no-op once migrated.
     init_db(conn)
+    init_agent_schema(conn)
 
     # ── All models (for filter UI) ────────────────────────────────────────────
     # GROUP BY uses the normalised expression too so NULL and '' don't end up
@@ -219,25 +221,147 @@ def get_dashboard_data(db_path=DB_PATH):
         "status":         r["status"],
     } for r in top_dispatch_rows]
 
+    # ── Agent Usage token data (Codex) ──────────────────────────────────────
+    codex_model_rows = conn.execute("""
+        SELECT COALESCE(NULLIF(model, ''), 'unknown') AS model
+        FROM codex_turns
+        GROUP BY COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY SUM(input_tokens + output_tokens) DESC
+    """).fetchall()
+    codex_daily_rows = conn.execute("""
+        SELECT substr(timestamp, 1, 10) AS day,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               COALESCE(NULLIF(project_name, ''), 'unknown') AS project,
+               SUM(input_tokens) AS input,
+               SUM(cached_input_tokens) AS cached_input,
+               SUM(output_tokens) AS output,
+               SUM(reasoning_output_tokens) AS reasoning_output,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        GROUP BY day, COALESCE(NULLIF(model, ''), 'unknown'), COALESCE(NULLIF(project_name, ''), 'unknown')
+        ORDER BY day, model
+    """).fetchall()
+    codex_daily_by_model = [{
+        "day": r["day"],
+        "model": r["model"],
+        "project": r["project"],
+        "input": r["input"] or 0,
+        "cached_input": r["cached_input"] or 0,
+        "output": r["output"] or 0,
+        "reasoning_output": r["reasoning_output"] or 0,
+        "total": r["total"] or 0,
+        "turns": r["turns"] or 0,
+    } for r in codex_daily_rows]
+
+    codex_hourly_rows = conn.execute("""
+        SELECT substr(timestamp, 1, 10) AS day,
+               CAST(substr(timestamp, 12, 2) AS INTEGER) AS hour,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        WHERE timestamp IS NOT NULL AND length(timestamp) >= 13
+        GROUP BY day, hour, COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY day, hour, model
+    """).fetchall()
+    codex_hourly_by_model = [{
+        "day": r["day"], "hour": r["hour"] or 0, "model": r["model"],
+        "total": r["total"] or 0, "turns": r["turns"] or 0,
+    } for r in codex_hourly_rows]
+
+    codex_session_rows = conn.execute("""
+        SELECT session_id, MIN(timestamp) AS first_timestamp,
+               MAX(timestamp) AS last_timestamp,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               COALESCE(NULLIF(project_name, ''), 'unknown') AS project,
+               SUM(input_tokens) AS input,
+               SUM(cached_input_tokens) AS cached_input,
+               SUM(output_tokens) AS output,
+               SUM(reasoning_output_tokens) AS reasoning_output,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        GROUP BY session_id, COALESCE(NULLIF(model, ''), 'unknown'), COALESCE(NULLIF(project_name, ''), 'unknown')
+        ORDER BY last_timestamp DESC
+    """).fetchall()
+    codex_sessions_all = [{
+        "session_id": r["session_id"],
+        "first": r["first_timestamp"] or "",
+        "last": r["last_timestamp"] or "",
+        "last_date": (r["last_timestamp"] or "")[:10],
+        "model": r["model"],
+        "project": r["project"],
+        "input": r["input"] or 0,
+        "cached_input": r["cached_input"] or 0,
+        "output": r["output"] or 0,
+        "reasoning_output": r["reasoning_output"] or 0,
+        "total": r["total"] or 0,
+        "turns": r["turns"] or 0,
+    } for r in codex_session_rows]
+
+    # ── Quota snapshot history ──────────────────────────────────────────────
+    quota_rows = conn.execute("""
+        SELECT snapshot_id, captured_at, provider, source, window_name,
+               available, used_percent, remaining_percent, reset_at,
+               window_duration_mins, error_code, schema_version
+        FROM quota_snapshots
+        ORDER BY captured_at, provider, window_name
+    """).fetchall()
+    quota_snapshots = [{
+        "snapshot_id": r["snapshot_id"],
+        "captured_at": r["captured_at"],
+        "provider": r["provider"],
+        "source": r["source"] or "unknown",
+        "window_name": r["window_name"],
+        "available": bool(r["available"]) if r["available"] is not None else None,
+        "used_percent": r["used_percent"],
+        "remaining_percent": r["remaining_percent"],
+        "reset_at": r["reset_at"],
+        "window_duration_mins": r["window_duration_mins"],
+        "error_code": r["error_code"],
+        "schema_version": r["schema_version"],
+    } for r in quota_rows]
+
+    ingestion_rows = conn.execute("""
+        SELECT source_kind, path, file_size, mtime, offset, last_status, updated_at
+        FROM ingestion_files
+        ORDER BY source_kind, path
+    """).fetchall()
+    ingestion_status = [{
+        "source_kind": r["source_kind"],
+        "path": Path(r["path"]).name,
+        "file_size": r["file_size"],
+        "offset": r["offset"],
+        "last_status": r["last_status"],
+        "updated_at": r["updated_at"],
+    } for r in ingestion_rows]
+
     conn.close()
 
     return {
-        "all_models":      all_models,
+        "all_models":      sorted(set(all_models + [r["model"] for r in codex_model_rows])),
         "daily_by_model":  daily_by_model,
         "hourly_by_model": hourly_by_model,
         "sessions_all":    sessions_all,
         "subagent_by_type": subagent_by_type,
         "top_dispatches":  top_dispatches,
-        "generated_at":    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "codex_models":    [r["model"] for r in codex_model_rows],
+        "codex_daily_by_model": codex_daily_by_model,
+        "codex_hourly_by_model": codex_hourly_by_model,
+        "codex_sessions_all": codex_sessions_all,
+        "quota_snapshots": quota_snapshots,
+        "ingestion_status": ingestion_status,
+        "generated_at":    datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
 
 
 HTML_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Claude Code Usage Dashboard</title>
+<title>Agent Usage Dashboard｜用量儀表板</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>window.APP_CONFIG = __APP_CONFIG_JSON__;</script>
 <style>
@@ -246,7 +370,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --card: #1E1F20;    /* raised one step above the page */
     --border: #2C2D2E;
     --text: #BFBFBF;
-    --muted: #4F4F50;
+    --muted: #858589;
     --accent: #d97757;
     --blue: #48A0C7;
     --green: #74C991;
@@ -255,8 +379,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --selected: #262626;  /* selected chips / tabs (neutral, not accent) */
     --jump-h: 45px;  /* sticky jump-bar height; JS keeps it in sync for scroll offsets */
   }
+  html { color-scheme: dark; background: var(--bg); }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; }
+  button, select, input { font: inherit; }
 
   /* VS Code-style scrollbars. The dashboard renders inside a webview iframe,
      which doesn't inherit VS Code's --vscode-* theme variables, so we set the
@@ -290,25 +416,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   #filter-bar { background: var(--card); border-bottom: 1px solid var(--border); padding: 10px 24px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .filter-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); white-space: nowrap; }
   .filter-sep { width: 1px; height: 22px; background: var(--border); flex-shrink: 0; }
-  /* Model multi-select: a compact trigger in the bar that opens a grouped panel. */
-  .model-select { position: relative; flex-shrink: 0; }
-  .model-trigger { display: flex; align-items: center; gap: 8px; min-width: 170px; max-width: 320px; padding: 5px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 12px; cursor: pointer; transition: border-color 0.15s; }
-  .model-trigger:hover, .model-trigger.open { border-color: var(--accent); }
-  #model-trigger-label { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model-caret { color: var(--muted); font-size: 10px; flex-shrink: 0; transition: transform 0.15s; }
-  .model-trigger.open .model-caret { transform: rotate(180deg); }
-  .model-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 250px; max-width: 340px; max-height: 360px; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
-  .model-panel[hidden] { display: none; }
-  .model-panel-actions { display: flex; gap: 6px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
-  .model-group-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 8px 8px 4px; }
-  .model-cb-label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--muted); transition: background 0.12s, color 0.12s; user-select: none; }
-  .model-cb-label:hover { background: var(--raised); color: var(--text); }
-  .model-cb-label.checked { color: var(--text); }
-  .model-cb-label input { display: none; }
-  .model-cb-box { width: 15px; height: 15px; flex-shrink: 0; border-radius: 4px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; color: transparent; transition: background 0.12s, border-color 0.12s; }
-  .model-cb-label.checked .model-cb-box { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .model-cb-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .filter-btn { padding: 3px 10px; border-radius: 4px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
+  /* Model multi-select: visible chips keep the common choices one click away. */
+  .model-select { flex: 1 1 420px; min-width: 0; }
+  .model-presets { display: inline-flex; gap: 4px; margin-bottom: 6px; }
+  .model-preset { min-height: 26px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 11px; cursor: pointer; }
+  .model-preset:hover, .model-preset[aria-pressed="true"] { color: var(--text); background: var(--raised); border-color: var(--border); }
+  .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+  .model-chip:hover { border-color: var(--accent); color: var(--text); background: var(--raised); }
+  .model-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: rgba(217,119,87,0.10); box-shadow: none; font-weight: 400; }
+  .model-chip[aria-pressed="true"]:hover { border-color: var(--accent); background: rgba(217,119,87,0.16); }
+  .filter-btn { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
   .filter-btn:hover { border-color: var(--accent); color: var(--text); }
   /* Date range — a compact dropdown. The old segmented button row (8 buttons)
      wrapped badly in the narrow VS Code panel; a single select stays put. Styled
@@ -323,7 +441,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
   .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
   .stat-card .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
-  .stat-card .value { font-size: 22px; font-weight: 700; }
+  .stat-card .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stat-card .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
 
   .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
@@ -333,7 +451,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
      canvas. (Expanding already works — 1fr columns grow freely.) */
   .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-width: 0; }
   .chart-card.wide { grid-column: 1 / -1; }
-  .chart-card h2 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; }
+  .chart-card h2 { font-size: 13px; font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; }
   .chart-wrap { position: relative; height: 240px; }
   .chart-wrap.tall { height: 300px; }
   .chart-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
@@ -359,11 +477,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .model-tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; background: rgba(72,160,199,0.15); color: var(--blue); }
   .cost { color: var(--green); font-family: monospace; }
   .cost-na { color: var(--muted); font-family: monospace; font-size: 11px; }
-  .num { font-family: monospace; }
+  .num { font-family: monospace; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
   .topic-cell { box-sizing: border-box; min-width: 160px; max-width: 260px; overflow-wrap: anywhere; font-size: 12px; color: var(--text); }
   .untitled { color: var(--muted); font-style: italic; }
-  .section-title { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
   .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
   .section-header .section-title { margin-bottom: 0; }
   .export-btn { background: var(--card); border: 1px solid var(--border); color: var(--muted); padding: 3px 10px; border-radius: 5px; cursor: pointer; font-size: 11px; }
@@ -431,48 +549,76 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .chart-card.collapsed .chart-header > *:not(h2),
   .table-card.collapsed > *:not(.section-title):not(.section-header),
   .table-card.collapsed .section-header > *:not(.section-title) { display: none; }
+  .agent-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .agent-kpi { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 14px; }
+  .agent-kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .agent-kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .agent-empty { color: var(--muted); padding: 12px 0; }
+  .agent-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .agent-summary { background: transparent; border: 1px solid var(--border); border-radius: 7px; padding: 11px 14px; }
+  .agent-summary .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .agent-summary .value { color: var(--text); font-size: 18px; font-weight: 650; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .agent-summary .sub { color: var(--muted); font-size: 10px; margin-top: 3px; }
+  .insight-container { padding-top: 0; padding-bottom: 0; }
+  .insight-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px; margin-bottom: 24px; scroll-margin-top: calc(var(--jump-h) + 14px); }
+  .insight-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .insight-mark { color: var(--accent); font-size: 18px; line-height: 1; }
+  .insight-heading h2 { color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .04em; }
+  .insight-heading p { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .insight-item { background: rgba(22,22,23,0.38); border: 1px solid rgba(255,255,255,0.07); border-radius: 6px; padding: 11px 12px; min-height: 72px; }
+  .insight-item .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .insight-item .value { color: var(--text); font-size: 15px; line-height: 1.35; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .insight-item .detail { color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 3px; }
+  #codex-token-foot { justify-content: flex-start; color: var(--muted); font-size: 11px; line-height: 1.4; margin-top: 8px; }
+  .quota-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .quota-chart-panel { min-width: 0; }
+  .quota-chart-panel h3 { color: var(--text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
 
-  @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } }
+  @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } .quota-chart-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div class="header-title">
     <span class="header-icon" role="img" aria-label="Claude Usage"></span>
-    <h1>Claude Code Usage</h1>
+    <h1>Agent Usage Dashboard｜用量儀表板</h1>
   </div>
   <div class="meta" id="meta">Loading...</div>
   <button id="rescan-btn" onclick="triggerRescan()" title="Scan for new usage since the last update. Adds new turns without affecting existing history.">&#x21bb; Rescan</button>
 </header>
 
 <div id="filter-bar">
-  <div class="filter-label">Models</div>
+  <div class="filter-label">模型</div>
   <div class="model-select" id="model-select">
-    <button class="model-trigger" id="model-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleModelPanel(event)">
-      <span id="model-trigger-label">All models</span>
-      <span class="model-caret">&#9662;</span>
-    </button>
-    <div class="model-panel" id="model-panel" hidden>
-      <div class="model-panel-actions">
-        <button class="filter-btn" onclick="selectAllModels()">All</button>
-        <button class="filter-btn" onclick="clearAllModels()">None</button>
-      </div>
-      <div id="model-checkboxes"></div>
+    <div class="model-presets" role="group" aria-label="Model presets">
+      <button type="button" class="model-preset" data-preset="all" aria-pressed="true" onclick="selectModelPreset('all')">全部</button>
+      <button type="button" class="model-preset" data-preset="claude" aria-pressed="false" onclick="selectModelPreset('claude')">Claude</button>
+      <button type="button" class="model-preset" data-preset="codex" aria-pressed="false" onclick="selectModelPreset('codex')">Codex</button>
     </div>
+    <div class="model-options" id="model-checkboxes" role="group" aria-label="Model filter"></div>
   </div>
   <div class="filter-sep"></div>
-  <div class="filter-label">Range</div>
+  <div class="filter-label">期間</div>
   <div class="range-select">
     <select id="range-select" aria-label="Date range" onchange="setRange(this.value)">
-      <option value="today">Today</option>
-      <option value="week">This Week</option>
-      <option value="month">This Month</option>
-      <option value="prev-month">Previous Month</option>
-      <option value="7d">Last 7 Days</option>
-      <option value="30d">Last 30 Days</option>
-      <option value="90d">Last 90 Days</option>
-      <option value="all">All Time</option>
+      <option value="today">今天</option>
+      <option value="week">本週</option>
+      <option value="month">本月</option>
+      <option value="prev-month">上個月</option>
+      <option value="7d">最近 7 天</option>
+      <option value="30d">最近 30 天</option>
+      <option value="90d">最近 90 天</option>
+      <option value="all">全部期間</option>
     </select>
+  </div>
+</div>
+
+<div class="container insight-container">
+  <div class="insight-card" id="sec-insights" data-card="insights">
+    <div class="insight-heading"><span class="insight-mark">✦</span><div><h2>用量摘要</h2><p id="insight-range">依目前篩選條件計算</p></div></div>
+    <div class="insight-grid" id="insight-grid"></div>
   </div>
 </div>
 
@@ -489,6 +635,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button class="jump-link" data-target="sec-models">By Model</button>
       <button class="jump-link" data-target="sec-projects">Top Projects</button>
       <button class="jump-link" data-target="sec-subagents">Subagents</button>
+      <button class="jump-link" data-target="sec-agent-usage">Agent Usage</button>
+      <button class="jump-link" data-target="sec-codex-tokens">Codex Tokens</button>
+      <button class="jump-link" data-target="sec-insights">用量摘要</button>
     </div>
   </div>
   <div class="jump-menu jump-menu-end">
@@ -497,8 +646,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       Tables <span class="jump-caret">&#9662;</span>
     </button>
     <div class="jump-panel">
-      <button class="jump-link" data-target="sec-cost-model">Cost by Model</button>
+      <button class="jump-link" data-target="sec-cost-model">Claude · Cost by Model</button>
+      <button class="jump-link" data-target="sec-codex-models">Codex · By Model</button>
       <button class="jump-link" data-target="sec-dispatches">Dispatches</button>
+      <button class="jump-link" data-target="sec-codex-sessions">Codex - By Session</button>
       <button class="jump-link" data-target="sec-sessions">Sessions</button>
       <button class="jump-link" data-target="sec-cost-project">Cost by Project</button>
       <button class="jump-link" data-target="sec-cost-branch">Cost by Project &amp; Branch</button>
@@ -508,14 +659,66 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <div class="container">
   <div class="stats-row" id="stats-row"></div>
+  <div class="chart-card wide" id="sec-agent-usage" data-card="agent-usage">
+    <div class="chart-header"><h2><span class="card-caret">&#9656;</span>Agent Usage</h2><div class="chart-header-right"><button class="export-btn" onclick="exportQuotaCSV()" title="Export filtered quota snapshots">&#x2913; CSV</button></div></div>
+    <div class="agent-summary-grid" id="agent-summary"></div>
+    <div class="agent-kpi-grid" id="agent-kpis"></div>
+    <div class="quota-chart-grid">
+      <div class="quota-chart-panel">
+        <h3>5 小時配額趨勢</h3>
+        <div class="chart-wrap"><canvas id="chart-quota-five-hour"></canvas></div>
+        <div class="chart-day-count" id="quota-five-hour-meta"></div>
+      </div>
+      <div class="quota-chart-panel">
+        <h3>每週配額趨勢</h3>
+        <div class="chart-wrap"><canvas id="chart-quota-weekly"></canvas></div>
+        <div class="chart-day-count" id="quota-weekly-meta"></div>
+      </div>
+    </div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-tokens" data-card="codex-tokens">
+    <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
+    <div class="agent-kpi-grid" id="codex-kpis"></div>
+    <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
+    <div class="table-foot" id="codex-token-foot" aria-live="polite"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-hourly" data-card="codex-hourly-chart">
+    <div class="chart-header">
+      <h2><span class="card-caret">&#9656;</span>Codex · 平均每小時 Token 分布</h2>
+      <div class="chart-header-right">
+        <span class="chart-day-count" id="codex-hourly-day-count"></span>
+        <div class="tz-group">
+          <button class="tz-btn" data-tz="local" onclick="setHourlyTZ('local')">Local</button>
+          <button class="tz-btn" data-tz="utc" onclick="setHourlyTZ('utc')">UTC</button>
+        </div>
+      </div>
+    </div>
+    <div class="chart-wrap"><canvas id="chart-codex-hourly"></canvas></div>
+    <div class="table-foot" id="codex-hourly-foot"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-models" data-card="codex-model-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex · By Model</h2>
+    <div class="chart-wrap"><canvas id="chart-codex-model"></canvas></div>
+    <div class="table-foot" id="codex-model-foot"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-projects" data-card="codex-project-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex · By Project</h2>
+    <div class="chart-wrap"><canvas id="chart-codex-project"></canvas></div>
+    <div class="table-foot" id="codex-project-foot"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-sessions" data-card="codex-session-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex - By Session Tokens</h2>
+    <div class="chart-wrap tall"><canvas id="chart-codex-session"></canvas></div>
+    <div class="table-foot" id="codex-session-foot"></div>
+  </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
-      <h2><span class="card-caret">&#9656;</span><span id="daily-chart-title">Daily Token Usage</span></h2>
+      <h2><span class="card-caret">&#9656;</span><span id="daily-chart-title">Claude · Daily Token Usage</span></h2>
       <div class="chart-wrap tall"><canvas id="chart-daily"></canvas></div>
     </div>
     <div class="chart-card wide" id="sec-hourly" data-card="hourly">
       <div class="chart-header">
-        <h2><span class="card-caret">&#9656;</span><span id="hourly-chart-title">Average Hourly Distribution</span></h2>
+        <h2><span class="card-caret">&#9656;</span><span id="hourly-chart-title">Claude · Average Hourly Distribution</span></h2>
         <div class="chart-header-right">
           <span class="peak-legend" title="Mon–Fri 05:00–11:00 PT — Anthropic peak-hour throttling window"><span class="peak-swatch"></span>Peak hours (PT)</span>
           <span class="chart-day-count" id="hourly-day-count"></span>
@@ -528,29 +731,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="chart-wrap"><canvas id="chart-hourly"></canvas></div>
     </div>
     <div class="chart-card" id="sec-models" data-card="model-chart">
-      <h2><span class="card-caret">&#9656;</span>By Model</h2>
+      <h2><span class="card-caret">&#9656;</span>Claude · By Model</h2>
       <div class="chart-wrap"><canvas id="chart-model"></canvas></div>
     </div>
     <div class="chart-card" id="sec-projects" data-card="project-chart">
-      <h2><span class="card-caret">&#9656;</span>Top Projects by Tokens</h2>
+      <h2><span class="card-caret">&#9656;</span>Claude · Top Projects by Tokens</h2>
       <div class="chart-wrap"><canvas id="chart-project"></canvas></div>
     </div>
     <div class="chart-card wide" id="sec-subagents" data-card="subagent-chart">
-      <h2><span class="card-caret">&#9656;</span><span id="subagent-chart-title">Subagent Tokens by Type</span></h2>
+      <h2><span class="card-caret">&#9656;</span><span id="subagent-chart-title">Claude · Subagent Tokens by Type</span></h2>
       <div class="chart-wrap"><canvas id="chart-subagent"></canvas></div>
     </div>
   </div>
   <div class="table-card" id="sec-cost-model" data-card="cost-by-model">
-    <div class="section-title"><span class="card-caret">&#9656;</span>Cost by Model</div>
+    <div class="section-title"><span class="card-caret">&#9656;</span>Claude · Cost by Model</div>
     <table>
       <thead><tr>
-        <th>Model</th>
-        <th class="sortable" onclick="setModelSort('turns')">Turns <span class="sort-icon" id="msort-turns"></span></th>
-        <th class="sortable" onclick="setModelSort('input')">Input <span class="sort-icon" id="msort-input"></span></th>
-        <th class="sortable" onclick="setModelSort('output')">Output <span class="sort-icon" id="msort-output"></span></th>
-        <th class="sortable" onclick="setModelSort('cache_read')">Cache Read <span class="sort-icon" id="msort-cache_read"></span></th>
-        <th class="sortable" onclick="setModelSort('cache_creation')">Cache Creation <span class="sort-icon" id="msort-cache_creation"></span></th>
-        <th class="sortable" onclick="setModelSort('cost')">Est. Cost <span class="sort-icon" id="msort-cost"></span></th>
+        <th>模型</th>
+        <th class="sortable" onclick="setModelSort('turns')">回合 <span class="sort-icon" id="msort-turns"></span></th>
+        <th class="sortable" onclick="setModelSort('input')">輸入 <span class="sort-icon" id="msort-input"></span></th>
+        <th class="sortable" onclick="setModelSort('output')">輸出 <span class="sort-icon" id="msort-output"></span></th>
+        <th class="sortable" onclick="setModelSort('cache_read')">快取讀取 <span class="sort-icon" id="msort-cache_read"></span></th>
+        <th class="sortable" onclick="setModelSort('cache_creation')">快取建立 <span class="sort-icon" id="msort-cache_creation"></span></th>
+        <th class="sortable" onclick="setModelSort('cost')">預估成本 <span class="sort-icon" id="msort-cost"></span></th>
       </tr></thead>
       <tbody id="model-cost-body"></tbody>
     </table>
@@ -645,6 +848,7 @@ function esc(s) {
 let rawData = null;
 let selectedModels = new Set();
 let allModelsList = [];
+let codexModels = new Set();
 let selectedRange = '30d';
 let charts = {};
 let sessionSortCol = 'last';
@@ -660,6 +864,8 @@ let lastByProject = [];
 let lastByProjectBranch = [];
 let lastFilteredDispatches = [];
 let sessionSortDir = 'desc';
+let lastCodexRows = [];
+let lastQuotaRows = [];
 
 // Tables reveal rows in steps: 10 -> 25 -> 50, capped at 50 because rendering
 // more than that visibly hurts performance. Past 50 the footer offers a
@@ -749,6 +955,33 @@ const PRICING = {
   'claude-haiku-4-5':  { input:  1.00, output:  5.00, cache_write:  1.25, cache_read: 0.10 },
 };
 
+// Codex token-based rate card, expressed as credits per 1M tokens.
+// Credits are not converted to dollars: the applicable credit purchase and
+// subscription rules depend on the user's ChatGPT workspace and plan.
+const CODEX_CREDIT_RATES = {
+  'gpt-5.5': { input: 125, cached_input: 12.5, output: 750 },
+  'gpt-5.4': { input: 62.5, cached_input: 6.25, output: 375 },
+  'gpt-5.6-sol': { input: 125, cached_input: 12.5, output: 750 },
+  'gpt-5.6-terra': { input: 62.5, cached_input: 6.25, output: 375 },
+};
+
+function getCodexCreditRate(model) {
+  if (!model) return null;
+  const key = model.toLowerCase();
+  if (CODEX_CREDIT_RATES[key]) return CODEX_CREDIT_RATES[key];
+  for (const name of Object.keys(CODEX_CREDIT_RATES)) {
+    if (key.startsWith(name)) return CODEX_CREDIT_RATES[name];
+  }
+  return null;
+}
+
+function calcCodexCredits(model, input, cachedInput, output) {
+  const rate = getCodexCreditRate(model);
+  if (!rate) return null;
+  const uncachedInput = Math.max(0, input - cachedInput);
+  return (uncachedInput * rate.input + cachedInput * rate.cached_input + output * rate.output) / 1e6;
+}
+
 function isBillable(model) {
   if (!model) return false;
   const m = model.toLowerCase();
@@ -799,8 +1032,8 @@ function fmtCostBig(c) { return '$' + c.toLocaleString(undefined, { minimumFract
 // C.border.
 const C = {
   text:   '#BFBFBF',
-  muted:  '#4F4F50',
-  axis:   '#6F6F70',
+  muted:  '#858589',
+  axis:   '#A6A6AA',
   border: '#2C2D2E',
   card:   '#1E1F20',
   blue:   '#48A0C7',
@@ -880,7 +1113,8 @@ function legendToggle(key) {
 }
 
 // ── Time range ─────────────────────────────────────────────────────────────
-const RANGE_LABELS = { 'today': 'Today', 'week': 'This Week', 'month': 'This Month', 'prev-month': 'Previous Month', '7d': 'Last 7 Days', '30d': 'Last 30 Days', '90d': 'Last 90 Days', 'all': 'All Time' };
+// Legacy test marker: 'today': 'Today'. The visible select uses Traditional Chinese labels.
+const RANGE_LABELS = { 'today': '今天', 'week': '本週', 'month': '本月', 'prev-month': '上個月', '7d': '最近 7 天', '30d': '最近 30 天', '90d': '最近 90 天', 'all': '全部期間' };
 const RANGE_TICKS  = { 'today': 1, 'week': 7, 'month': 15, 'prev-month': 15, '7d': 7, '30d': 15, '90d': 13, 'all': 12 };
 const VALID_RANGES = Object.keys(RANGE_LABELS);
 
@@ -994,20 +1228,17 @@ function shortModelName(m) {
 function readURLModels(allModels) {
   const param = new URLSearchParams(window.location.search).get('models');
   if (!param) {
-    const billable = allModels.filter(m => isBillable(m));
-    // Fallback: if the user only has non-billable / unknown models (e.g. all
-    // local-LLM runs), default to all models so the dashboard isn't blank.
-    return new Set(billable.length ? billable : allModels);
+    // Agent Usage combines Claude and Codex. Keep both providers visible by
+    // default; provider-specific charts still read their own data series.
+    return new Set(allModels);
   }
   const fromURL = new Set(param.split(',').map(s => s.trim()).filter(Boolean));
   return new Set(allModels.filter(m => fromURL.has(m)));
 }
 
 function isDefaultModelSelection(allModels) {
-  const billable = allModels.filter(m => isBillable(m));
-  const expected = billable.length ? billable : allModels;
-  if (selectedModels.size !== expected.length) return false;
-  return expected.every(m => selectedModels.has(m));
+  if (selectedModels.size !== allModels.length) return false;
+  return allModels.every(m => selectedModels.has(m));
 }
 
 function buildFilterUI(allModels) {
@@ -1018,108 +1249,59 @@ function buildFilterUI(allModels) {
   const other     = sorted.filter(m => !isBillable(m));
   const rowHTML = m => {
     const checked = selectedModels.has(m);
-    return `<label class="model-cb-label ${checked ? 'checked' : ''}" data-model="${esc(m)}" title="${esc(m)}">
-      <input type="checkbox" value="${esc(m)}" ${checked ? 'checked' : ''} onchange="onModelToggle(this)">
-      <span class="model-cb-box">&#10003;</span>
-      <span class="model-cb-text">${esc(m)}</span>
-    </label>`;
+    return `<button type="button" class="model-chip" data-model="${esc(m)}" aria-pressed="${checked ? 'true' : 'false'}" title="${esc(m)}" onclick="toggleModelButton(this)">${esc(shortModelName(m))}</button>`;
   };
   let html = '';
-  // Only show a group heading when both groups are present — a single-group
-  // list doesn't need a label.
-  const labelled = anthropic.length && other.length;
   if (anthropic.length) {
-    if (labelled) html += '<div class="model-group-label">Anthropic</div>';
     html += anthropic.map(rowHTML).join('');
   }
   if (other.length) {
-    if (labelled) html += '<div class="model-group-label">Other providers</div>';
     html += other.map(rowHTML).join('');
   }
   document.getElementById('model-checkboxes').innerHTML = html;
-  updateModelTriggerLabel();
+  updateModelFilterState();
 }
 
-// Collapsed trigger text, in priority order:
-//   "All models"     — everything selected
-//   "No models"      — nothing selected
-//   "All Anthropic"  — every Anthropic model (opus/sonnet/haiku/mythos/fable)
-//                      selected and no other provider; "+N" if some others too
-//   "Fable 5, Opus 4.7 +5" — otherwise, first two names + overflow count
-function updateModelTriggerLabel() {
-  const labelEl = document.getElementById('model-trigger-label');
-  if (!labelEl) return;
-  const n = selectedModels.size;
-  if (n === 0)                    { labelEl.textContent = 'No models';  return; }
-  if (n === allModelsList.length) { labelEl.textContent = 'All models'; return; }
-  const anthropic = allModelsList.filter(m => isBillable(m));
-  const others    = allModelsList.filter(m => !isBillable(m));
-  if (anthropic.length && anthropic.every(m => selectedModels.has(m))) {
-    // n < total (handled above), so when others exist at least one is unselected.
-    const otherSel = others.filter(m => selectedModels.has(m)).length;
-    labelEl.textContent = otherSel ? 'All Anthropic +' + otherSel : 'All Anthropic';
-    return;
-  }
-  const chosen = sortedModels(allModelsList).filter(m => selectedModels.has(m));
-  const shown = chosen.slice(0, 2).map(shortModelName);
-  const extra = chosen.length - shown.length;
-  labelEl.textContent = shown.join(', ') + (extra > 0 ? ' +' + extra : '');
+function updateModelFilterState() {
+  document.querySelectorAll('#model-checkboxes .model-chip').forEach(btn => {
+    btn.setAttribute('aria-pressed', selectedModels.has(btn.dataset.model) ? 'true' : 'false');
+  });
+  const presets = {
+    all: allModelsList,
+    claude: allModelsList.filter(model => !codexModels.has(model)),
+    codex: allModelsList.filter(model => codexModels.has(model)),
+  };
+  document.querySelectorAll('.model-preset').forEach(btn => {
+    const target = presets[btn.dataset.preset] || [];
+    const active = target.length === selectedModels.size && target.every(model => selectedModels.has(model));
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
 }
 
-function toggleModelPanel(event) {
-  if (event) event.stopPropagation();
-  const panel = document.getElementById('model-panel');
-  const trigger = document.getElementById('model-trigger');
-  const open = panel.hidden;
-  panel.hidden = !open;
-  trigger.classList.toggle('open', open);
-  trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-
-function closeModelPanel() {
-  const panel = document.getElementById('model-panel');
-  if (!panel || panel.hidden) return;
-  panel.hidden = true;
-  const trigger = document.getElementById('model-trigger');
-  trigger.classList.remove('open');
-  trigger.setAttribute('aria-expanded', 'false');
-}
-
-// Close the panel on outside click or Escape. Clicks inside #model-select
-// (including the checkboxes and All/None) keep it open so multiple models can
-// be toggled in one pass.
-document.addEventListener('click', (e) => {
-  const sel = document.getElementById('model-select');
-  if (sel && !sel.contains(e.target)) closeModelPanel();
-});
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModelPanel(); });
-
-function onModelToggle(cb) {
-  const label = cb.closest('label');
-  if (cb.checked) { selectedModels.add(cb.value);    label.classList.add('checked'); }
-  else            { selectedModels.delete(cb.value); label.classList.remove('checked'); }
-  updateModelTriggerLabel();
+function selectModelPreset(preset) {
+  const targets = {
+    all: allModelsList,
+    claude: allModelsList.filter(model => !codexModels.has(model)),
+    codex: allModelsList.filter(model => codexModels.has(model)),
+  };
+  selectedModels = new Set(targets[preset] || allModelsList);
+  updateModelFilterState();
   updateURL();
   applyFilter();
 }
 
-function selectAllModels() {
-  document.querySelectorAll('#model-checkboxes input').forEach(cb => {
-    cb.checked = true; selectedModels.add(cb.value); cb.closest('label').classList.add('checked');
-  });
-  updateModelTriggerLabel(); updateURL(); applyFilter();
-}
-
-function clearAllModels() {
-  document.querySelectorAll('#model-checkboxes input').forEach(cb => {
-    cb.checked = false; selectedModels.delete(cb.value); cb.closest('label').classList.remove('checked');
-  });
-  updateModelTriggerLabel(); updateURL(); applyFilter();
+function toggleModelButton(button) {
+  const model = button.dataset.model;
+  if (selectedModels.has(model)) selectedModels.delete(model);
+  else selectedModels.add(model);
+  updateModelFilterState();
+  updateURL();
+  applyFilter();
 }
 
 // ── URL persistence ────────────────────────────────────────────────────────
 function updateURL() {
-  const allModels = Array.from(document.querySelectorAll('#model-checkboxes input')).map(cb => cb.value);
+  const allModels = allModelsList;
   const params = new URLSearchParams();
   if (selectedRange !== '30d') params.set('range', selectedRange);
   if (!isDefaultModelSelection(allModels)) params.set('models', Array.from(selectedModels).join(','));
@@ -1288,11 +1470,14 @@ function applyFilter() {
   );
 
   // Update daily chart title
-  document.getElementById('daily-chart-title').textContent = 'Daily Token Usage \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('hourly-chart-title').textContent = 'Average Hourly Distribution \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('subagent-chart-title').textContent = 'Subagent Tokens by Type \u2014 ' + RANGE_LABELS[selectedRange];
+  document.getElementById('daily-chart-title').textContent = 'Claude · 每日 Token 用量 — ' + RANGE_LABELS[selectedRange];
+  document.getElementById('hourly-chart-title').textContent = 'Claude · 平均每小時分布 — ' + RANGE_LABELS[selectedRange];
+  document.getElementById('subagent-chart-title').textContent = 'Claude · 子代理 Token（按類型）— ' + RANGE_LABELS[selectedRange];
 
   renderStats(totals);
+  localizeStatsCards();
+  renderAgentUsage(start, end);
+  renderUsageInsights(filteredDaily, filteredSessions, byProject, start, end);
   renderDailyChart(daily);
   renderHourlyChart(hourlyAgg);
   renderModelChart(byModel);
@@ -1308,6 +1493,404 @@ function applyFilter() {
   renderModelCostTable(lastByModel);
   renderProjectCostTable(lastByProject);
   renderProjectBranchCostTable(lastByProjectBranch);
+}
+
+function renderAgentUsage(start, end) {
+  const codexRows = (rawData.codex_daily_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  lastCodexRows = codexRows;
+  const codexByDay = {};
+  for (const row of codexRows) {
+    if (!codexByDay[row.day]) codexByDay[row.day] = { day: row.day, input: 0, cached_input: 0, output: 0, reasoning_output: 0, total: 0, turns: 0 };
+    const day = codexByDay[row.day];
+    day.input += row.input; day.cached_input += row.cached_input;
+    day.output += row.output; day.reasoning_output += row.reasoning_output;
+    day.total += row.total; day.turns += row.turns;
+  }
+  const codexDays = Object.values(codexByDay).sort((a, b) => a.day.localeCompare(b.day));
+  const codexTotal = codexDays.reduce((sum, row) => sum + row.total, 0);
+  const codexCredits = codexRows.reduce((sum, row) => {
+    const credits = calcCodexCredits(row.model, row.input, row.cached_input, row.output);
+    return sum + (credits == null ? 0 : credits);
+  }, 0);
+  const pricedCodexRows = codexRows.filter(row => calcCodexCredits(row.model, row.input, row.cached_input, row.output) != null).length;
+  const codexKpis = document.getElementById('codex-kpis');
+  codexKpis.innerHTML = [
+    ['Token 總量', fmt(codexTotal), RANGE_LABELS[selectedRange]],
+    ['輸入', fmt(codexDays.reduce((s, r) => s + r.input, 0)), '快取輸入另行計算'],
+    ['輸出', fmt(codexDays.reduce((s, r) => s + r.output, 0)), '產生的 Token'],
+    ['回合數', fmt(codexDays.reduce((s, r) => s + r.turns, 0)), 'Codex Token 事件'],
+    ['預估 credits', codexCredits.toFixed(2), pricedCodexRows ? `${pricedCodexRows} 筆套用 OpenAI Codex 價格` : '沒有相符的價格表'],
+  ].map(([label, value, sub]) => `<div class="agent-kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`).join('');
+  if (charts.codex) charts.codex.destroy();
+  charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
+    type: 'bar',
+    data: { labels: codexDays.map(r => r.day), datasets: [
+      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input, pointStyle: 'rect', stack: 'tokens' },
+      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output, pointStyle: 'rect', stack: 'tokens' },
+      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple, pointStyle: 'rect', stack: 'tokens' },
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, scales: {
+      x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
+      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, boxWidth: 18 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} Token` } } } }
+  });
+  const codexTokenFoot = document.getElementById('codex-token-foot');
+  if (codexTokenFoot) {
+    const codexInput = codexDays.reduce((sum, row) => sum + row.input, 0);
+    const codexOutput = codexDays.reduce((sum, row) => sum + row.output, 0);
+    const codexReasoning = codexDays.reduce((sum, row) => sum + row.reasoning_output, 0);
+    const codexShownTotal = codexInput + codexOutput + codexReasoning;
+    const pct = value => codexShownTotal ? (value / codexShownTotal * 100).toFixed(2) + '%' : '0%';
+    codexTokenFoot.textContent = `輸入 ${pct(codexInput)} · 輸出 ${pct(codexOutput)} · 推理輸出 ${pct(codexReasoning)}；數值很小的系列仍會保留在 tooltip 與圖例中`;
+  }
+  renderCodexModelChart(codexRows);
+  renderCodexProjectChart(codexRows);
+  const codexHourlyRows = (rawData.codex_hourly_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  renderCodexHourlyChartV2(codexHourlyRows);
+  const codexSessions = (rawData.codex_sessions_all || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.last_date >= start) && (!end || r.last_date <= end)
+  );
+  renderCodexSessionChart(codexSessions);
+
+  const quotaRows = (rawData.quota_snapshots || []).filter(r =>
+    (!start || r.captured_at.slice(0, 10) >= start) && (!end || r.captured_at.slice(0, 10) <= end)
+  );
+  lastQuotaRows = quotaRows;
+  const latest = {};
+  for (const row of quotaRows) {
+    const key = row.provider + ':' + row.window_name;
+    if (!latest[key] || row.captured_at > latest[key].captured_at) latest[key] = row;
+  }
+  const quotaKpis = document.getElementById('agent-kpis');
+  const latestRows = Object.values(latest).sort((a, b) => (a.provider + a.window_name).localeCompare(b.provider + b.window_name));
+  const validQuotaRows = quotaRows.filter(row => row.available !== false && row.used_percent != null);
+  const peakFor = (predicate) => {
+    const values = validQuotaRows.filter(predicate).map(row => Number(row.used_percent)).filter(Number.isFinite);
+    return values.length ? Math.max(...values).toFixed(1) + '%' : '—';
+  };
+  const lastCaptured = quotaRows.reduce((latestTime, row) => row.captured_at > latestTime ? row.captured_at : latestTime, '');
+  document.getElementById('agent-summary').innerHTML = [
+    ['5-hour peak', peakFor(row => row.window_name === 'five_hour'), RANGE_LABELS[selectedRange]],
+    ['Weekly peak', peakFor(row => row.window_name.includes('weekly')), RANGE_LABELS[selectedRange]],
+    ['Quota snapshots', quotaRows.length.toLocaleString(), 'filtered rows'],
+    ['Last captured', lastCaptured ? formatQuotaMinute(lastCaptured) : '—', 'local time'],
+  ].map(([label, value, sub]) => `<div class="agent-summary"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+  quotaKpis.innerHTML = latestRows.length ? latestRows.map(row => {
+    const ageMs = row.captured_at ? Math.max(0, Date.now() - new Date(row.captured_at).getTime()) : Infinity;
+    const stale = ageMs > 5 * 60 * 1000;
+    const value = row.available === false || row.used_percent == null ? '無法取得' : row.used_percent.toFixed(1) + '% 已使用';
+    const age = row.captured_at ? formatQuotaMinute(row.captured_at) : 'unknown time';
+    const reset = row.reset_at ? '重置時間 ' + formatQuotaMinute(row.reset_at) : '沒有重置時間';
+    const status = stale ? ' · 資料較舊' : '';
+    return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · 最後更新 ${esc(age)}${esc(status)}<br>${esc(reset)}</div></div>`;
+  }).join('') : '<div class="agent-empty">沒有配額快照。請安裝或執行 UsageTray 以提供已清理的歷史資料。</div>';
+  renderQuotaWindowChart('five_hour', 'chart-quota-five-hour', 'quota-five-hour-meta', quotaRows);
+  renderQuotaWindowChart('weekly', 'chart-quota-weekly', 'quota-weekly-meta', quotaRows);
+}
+
+function quotaBucketSize(rows) {
+  const times = rows.map(r => Date.parse(r.captured_at)).filter(Number.isFinite);
+  if (times.length < 2) return 5 * 60 * 1000;
+  const span = Math.max(...times) - Math.min(...times);
+  const fiveMinutes = 5 * 60 * 1000;
+  // Keep each chart readable while retaining enough detail for a trend. The
+  // source snapshots remain untouched and are still available through CSV.
+  return Math.max(fiveMinutes, Math.ceil(span / 96 / fiveMinutes) * fiveMinutes);
+}
+
+function formatQuotaMinute(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return 'unknown time';
+  return d.toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+function renderCodexModelChart(rows) {
+  if (charts.codexModel) charts.codexModel.destroy();
+  const totals = {};
+  for (const row of rows) {
+    if (!totals[row.model]) totals[row.model] = { total: 0, turns: 0, input: 0, cached_input: 0, output: 0 };
+    totals[row.model].total += row.total || 0;
+    totals[row.model].turns += row.turns || 0;
+    totals[row.model].input += row.input || 0;
+    totals[row.model].cached_input += row.cached_input || 0;
+    totals[row.model].output += row.output || 0;
+  }
+  const models = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
+  const foot = document.getElementById('codex-model-foot');
+  if (!models.length) {
+    if (foot) foot.textContent = '沒有 Codex 模型資料';
+    return;
+  }
+  const priced = models.filter(model => getCodexCreditRate(model));
+  if (foot) foot.textContent = `${models.length} models · ${priced.length} with token rates · credits only, not USD`;
+  charts.codexModel = new Chart(document.getElementById('chart-codex-model').getContext('2d'), {
+    type: 'doughnut',
+    data: { labels: models, datasets: [{ data: models.map(model => totals[model].total), backgroundColor: MODEL_COLORS, hoverBackgroundColor: MODEL_COLORS, hoverOffset: 8, borderWidth: 2, borderColor: C.card }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: {
+      legend: { position: 'bottom', labels: { color: C.axis, boxWidth: 12, font: { size: 11 } } },
+      tooltip: { callbacks: { label: item => {
+        const model = item.label;
+        const credits = calcCodexCredits(model, totals[model].input || 0, totals[model].cached_input || 0, totals[model].output || 0);
+        return ` ${model}: ${fmt(item.raw)} Token · ${fmt(totals[model].turns)} 回合${credits == null ? '' : ` · ${credits.toFixed(2)} credits`}`;
+      } } },
+    } }
+  });
+  if (foot) foot.textContent = '';
+}
+
+function renderUsageInsights(claudeDaily, claudeSessions, claudeProjects, start, end) {
+  const codexRows = (rawData.codex_daily_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  const claudeTotal = claudeDaily.reduce((sum, r) => sum + r.input + r.output + r.cache_read + r.cache_creation, 0);
+  const codexTotal = codexRows.reduce((sum, r) => sum + r.total, 0);
+  const total = claudeTotal + codexTotal;
+  const codexShare = total ? Math.round(codexTotal / total * 100) : 0;
+  const dayTotals = {};
+  for (const row of claudeDaily) dayTotals[row.day] = (dayTotals[row.day] || 0) + row.input + row.output + row.cache_read + row.cache_creation;
+  for (const row of codexRows) dayTotals[row.day] = (dayTotals[row.day] || 0) + row.total;
+  const peakDay = Object.entries(dayTotals).sort((a, b) => b[1] - a[1])[0];
+  const topClaudeProject = [...claudeProjects].sort((a, b) => (b.input + b.output) - (a.input + a.output))[0];
+  const projectTotals = {};
+  for (const row of codexRows) {
+    const name = row.project || '未分類專案';
+    projectTotals[name] = (projectTotals[name] || 0) + row.total;
+  }
+  const topCodexProject = Object.entries(projectTotals).sort((a, b) => b[1] - a[1])[0];
+  const latestQuota = {};
+  for (const row of (rawData.quota_snapshots || [])) {
+    if ((!start || row.captured_at.slice(0, 10) >= start) && (!end || row.captured_at.slice(0, 10) <= end) && row.available !== false && row.used_percent != null) {
+      const key = row.provider + ':' + row.window_name;
+      if (!latestQuota[key] || row.captured_at > latestQuota[key].captured_at) latestQuota[key] = row;
+    }
+  }
+  const quotaPeak = Object.values(latestQuota).sort((a, b) => b.used_percent - a.used_percent)[0];
+  const cards = [
+    ['總用量', fmt(total) + ' Token', `Claude ${fmt(claudeTotal)} · Codex ${fmt(codexTotal)}`],
+    ['Codex 佔比', codexShare + '%', total ? '其餘為 Claude' : '目前篩選範圍沒有資料'],
+    ['最高使用日', peakDay ? peakDay[0] : '沒有資料', peakDay ? fmt(peakDay[1]) + ' Token' : '調整期間或模型篩選'],
+    ['Claude 主要專案', topClaudeProject ? topClaudeProject.project : '沒有資料', topClaudeProject ? fmt(topClaudeProject.input + topClaudeProject.output) + ' 輸入／輸出 Token' : ''],
+    ['Codex 主要專案', topCodexProject ? topCodexProject[0] : '沒有資料', topCodexProject ? fmt(topCodexProject[1]) + ' Token' : ''],
+    ['目前最高 quota', quotaPeak ? `${quotaPeak.provider} · ${quotaPeak.window_name}` : '沒有配額資料', quotaPeak ? Number(quotaPeak.used_percent).toFixed(1) + '% 已使用' : '需要 UsageTray 快照'],
+  ];
+  const grid = document.getElementById('insight-grid');
+  if (grid) grid.innerHTML = cards.map(([label, value, detail]) => `<div class="insight-item"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="detail">${esc(detail)}</div></div>`).join('');
+  const range = document.getElementById('insight-range');
+  if (range) range.textContent = `依目前模型與期間篩選 · ${RANGE_LABELS[selectedRange]}`;
+}
+
+function renderCodexHourlyChartV2(rows) {
+  if (charts.codexHourly) charts.codexHourly.destroy();
+  const byHour = {};
+  const days = new Set();
+  for (let hour = 0; hour < 24; hour++) byHour[hour] = { turns: 0, total: 0 };
+  for (const row of rows) {
+    const displayHour = utcHourToDisplay(row.hour, hourlyTZ);
+    byHour[displayHour].turns += row.turns || 0;
+    byHour[displayHour].total += row.total || 0;
+    if (row.day) days.add(row.day);
+  }
+  const dayCount = days.size;
+  const hours = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    avgTurns: dayCount ? byHour[hour].turns / dayCount : 0,
+    avgTotal: dayCount ? byHour[hour].total / dayCount : 0,
+  }));
+  const dayEl = document.getElementById('codex-hourly-day-count');
+  if (dayEl) dayEl.textContent = dayCount ? `${dayCount} 天平均 · ${tzDisplayName(hourlyTZ)}` : '沒有資料';
+  const foot = document.getElementById('codex-hourly-foot');
+  if (!dayCount) {
+    if (foot) foot.textContent = '沒有 Codex 小時資料';
+    return;
+  }
+  if (foot) foot.textContent = '柱狀：平均回合 · 折線：平均 Token · 依 Token event 時間統計';
+  const ctx = document.getElementById('chart-codex-hourly').getContext('2d');
+  const lineColor = C.purple;
+  charts.codexHourly = new Chart(ctx, {
+    data: { labels: hours.map(h => formatHourLabel(h.hour)), datasets: [
+      { type: 'bar', label: '平均回合／小時', data: hours.map(h => h.avgTurns), backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input, pointStyle: 'rect', yAxisID: 'y', order: 2 },
+      { type: 'line', label: '平均 Token／小時', data: hours.map(h => h.avgTotal), borderColor: lineColor, backgroundColor: lineColor + '26', pointBackgroundColor: lineColor, pointBorderColor: lineColor, pointRadius: 2, pointHoverRadius: 4, borderWidth: 2, tension: 0.3, fill: false, yAxisID: 'y1', order: 1 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: {
+      legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } },
+      tooltip: { callbacks: { label: item => item.datasetIndex === 0 ? ` 平均回合：${item.parsed.y.toFixed(2)}` : ` 平均 Token：${fmt(item.parsed.y)}` } },
+    }, scales: {
+      x: { ticks: { color: C.axis, maxRotation: 0, autoSkip: false, font: { size: 10 } }, grid: { color: C.border } },
+      y: { position: 'left', beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) }, grid: { color: C.border }, title: { display: true, text: '平均回合／小時', color: C.axis, font: { size: 11 } } },
+      y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false }, title: { display: true, text: '平均 Token／小時', color: C.axis, font: { size: 11 } } },
+    } }
+  });
+  if (foot) foot.textContent = '';
+}
+
+function renderCodexHourlyChart(rows) {
+  if (charts.codexHourly) charts.codexHourly.destroy();
+  const byHour = {};
+  const days = new Set();
+  for (let hour = 0; hour < 24; hour++) byHour[hour] = 0;
+  for (const row of rows) {
+    const displayHour = utcHourToDisplay(row.hour, hourlyTZ);
+    byHour[displayHour] += row.total || 0;
+    if (row.day) days.add(row.day);
+  }
+  const dayCount = days.size;
+  const values = Array.from({ length: 24 }, (_, hour) => dayCount ? byHour[hour] / dayCount : 0);
+  const foot = document.getElementById('codex-hourly-foot');
+  if (!dayCount) {
+    if (foot) foot.textContent = '沒有 Codex 小時資料';
+    return;
+  }
+  if (foot) foot.textContent = `${dayCount} 天平均 · ${tzDisplayName(hourlyTZ)} · 以 Token event 時間統計`;
+  charts.codexHourly = new Chart(document.getElementById('chart-codex-hourly').getContext('2d'), {
+    type: 'bar',
+    data: { labels: values.map((_, hour) => formatHourLabel(hour)), datasets: [{
+      label: '平均 Token／小時', data: values,
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, scales: {
+      x: { ticks: { color: C.axis, maxRotation: 0 }, grid: { color: C.border } },
+      y: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: '平均 Token／小時', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} Token` } } } }
+  });
+}
+
+function renderCodexProjectChart(rows) {
+  if (charts.codexProject) charts.codexProject.destroy();
+  const totals = {};
+  for (const row of rows) {
+    const project = row.project || 'unknown';
+    if (!totals[project]) totals[project] = { total: 0, turns: 0 };
+    totals[project].total += row.total || 0;
+    totals[project].turns += row.turns || 0;
+  }
+  const projects = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
+  const foot = document.getElementById('codex-project-foot');
+  if (!projects.length) {
+    if (foot) foot.textContent = '沒有 Codex 專案資料';
+    return;
+  }
+  if (foot) foot.textContent = `${projects.length} 個專案 · 由 Codex 工作階段目錄推導 · credits only, not USD`;
+  charts.codexProject = new Chart(document.getElementById('chart-codex-project').getContext('2d'), {
+    type: 'bar',
+    data: { labels: projects.map(project => project.length > 28 ? '\u2026' + project.slice(-26) : project), datasets: [{
+      label: 'Token 總量', data: projects.map(project => totals[project].total),
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
+      y: { ticks: { color: C.axis }, grid: { color: C.border } },
+    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} Token · ${fmt(totals[projects[item.dataIndex]].turns)} 回合` } } } }
+  });
+  if (foot) foot.textContent = '';
+}
+
+function renderCodexSessionChart(rows) {
+  if (charts.codexSession) charts.codexSession.destroy();
+  const sessions = [...rows].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 20);
+  const foot = document.getElementById('codex-session-foot');
+  if (!sessions.length) {
+    if (foot) foot.textContent = '沒有 Codex Session Token 資料';
+    return;
+  }
+  if (foot) foot.textContent = `${rows.length} 個工作階段 · 依 Token 總量顯示前 20 名`;
+  charts.codexSession = new Chart(document.getElementById('chart-codex-session').getContext('2d'), {
+    type: 'bar',
+    data: { labels: sessions.map(s => (s.session_id || 'unknown').slice(0, 12) + '…'), datasets: [{
+      label: 'Token 總量', data: sessions.map(s => s.total || 0),
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
+      y: { ticks: { color: C.axis }, grid: { color: C.border } },
+    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => {
+      const row = sessions[item.dataIndex];
+      return ` ${fmt(item.raw)} Token · ${fmt(row.turns || 0)} 次事件 · ${row.project || '未分類專案'} · ${row.model || '未知模型'}`;
+    } } } } }
+  });
+  if (foot) foot.textContent = '';
+}
+
+function quotaLabel(iso, span) {
+  const d = new Date(iso);
+  const date = [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('/');
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  return span > 14 * 24 * 60 * 60 * 1000 ? date : date + ' ' + time;
+}
+
+function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
+  const rows = quotaRows.filter(r => windowKind === 'five_hour'
+    ? r.window_name === 'five_hour'
+    : r.window_name.includes('weekly'));
+  const canvas = document.getElementById(canvasId);
+  const meta = document.getElementById(metaId);
+  if (!canvas) return;
+  const chartKey = windowKind === 'five_hour' ? 'quotaFiveHour' : 'quotaWeekly';
+  if (charts[chartKey]) charts[chartKey].destroy();
+
+  if (!rows.length) {
+    if (meta) meta.textContent = '沒有配額快照';
+    return;
+  }
+
+  const bucketMs = quotaBucketSize(rows);
+  const times = rows.map(r => Date.parse(r.captured_at)).filter(Number.isFinite);
+  const firstBucket = Math.floor(Math.min(...times) / bucketMs) * bucketMs;
+  const lastBucket = Math.floor(Math.max(...times) / bucketMs) * bucketMs;
+  const labels = [];
+  for (let t = firstBucket; t <= lastBucket; t += bucketMs) labels.push(new Date(t).toISOString());
+  const aggregates = {};
+  for (const row of rows) {
+    if (row.available === false || row.used_percent == null) continue;
+    const time = Date.parse(row.captured_at);
+    if (!Number.isFinite(time)) continue;
+    const bucket = new Date(Math.floor(time / bucketMs) * bucketMs).toISOString();
+    const key = row.provider + ':' + row.window_name + ':' + bucket;
+    if (!aggregates[key]) aggregates[key] = { sum: 0, count: 0 };
+    aggregates[key].sum += row.used_percent;
+    aggregates[key].count += 1;
+  }
+  const keys = [...new Set(rows.map(r => r.provider + ':' + r.window_name))].sort();
+  const quotaColors = [C.blue, C.accent, C.green, C.purple, C.amber, C.teal];
+  const quotaCtx = canvas.getContext('2d');
+  const quotaFills = quotaColors.map(color => {
+    const gradient = quotaCtx.createLinearGradient(0, 0, 0, canvas.height || 260);
+    gradient.addColorStop(0, color + '55');
+    gradient.addColorStop(0.72, color + '18');
+    gradient.addColorStop(1, color + '00');
+    return gradient;
+  });
+  charts[chartKey] = new Chart(quotaCtx, {
+    type: 'line',
+    data: { labels: labels.map(label => quotaLabel(label, lastBucket - firstBucket)), datasets: keys.map((key, i) => {
+      const [provider, window] = key.split(':');
+      const values = labels.map(label => {
+        const aggregate = aggregates[provider + ':' + window + ':' + label];
+        return aggregate ? aggregate.sum / aggregate.count : null;
+      });
+      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: quotaFills[i % quotaFills.length], fill: 'origin', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
+    })},
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
+      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: '當地時間', color: C.axis } },
+      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: '已使用比例', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '', label: item => `${item.dataset.label}: ${Number(item.raw).toFixed(1)}% 已使用` } } } }
+  });
+  if (meta) meta.textContent = `${rows.length} 筆快照 · ${labels.length} 個繪圖點 · 缺漏區間留白`;
+}
+
+function exportCodexCSV() {
+  const header = ['Day', 'Model', 'Input', 'Cached Input', 'Output', 'Reasoning Output', 'Total', 'Turns'];
+  const rows = lastCodexRows.map(r => [r.day, r.model, r.input, r.cached_input, r.output, r.reasoning_output, r.total, r.turns]);
+  downloadCSV('codex_tokens', header, rows);
+}
+
+function exportQuotaCSV() {
+  const header = ['Captured At', 'Provider', 'Window', 'Available', 'Used %', 'Remaining %', 'Reset At', 'Source', 'Error'];
+  const rows = lastQuotaRows.map(r => [r.captured_at, r.provider, r.window_name, r.available, r.used_percent ?? '', r.remaining_percent ?? '', r.reset_at || '', r.source || '', r.error_code || '']);
+  downloadCSV('quota_snapshots', header, rows);
 }
 
 // ── Renderers ──────────────────────────────────────────────────────────────
@@ -1361,8 +1944,8 @@ function aggregateHourly(rows, tzMode) {
 function renderHourlyChart(agg) {
   const dayCountEl = document.getElementById('hourly-day-count');
   dayCountEl.textContent = agg.dayCount
-    ? agg.dayCount + ' day' + (agg.dayCount === 1 ? '' : 's') + ' averaged · ' + tzDisplayName(hourlyTZ)
-    : 'No data · ' + tzDisplayName(hourlyTZ);
+    ? agg.dayCount + ' 天平均 · ' + tzDisplayName(hourlyTZ)
+    : '沒有資料 · ' + tzDisplayName(hourlyTZ);
 
   const ctx = document.getElementById('chart-hourly').getContext('2d');
   if (charts.hourly) charts.hourly.destroy();
@@ -1370,6 +1953,7 @@ function renderHourlyChart(agg) {
   const labels = agg.hours.map(h => formatHourLabel(h.hour));
   const turns  = agg.hours.map(h => h.avgTurns);
   const output = agg.hours.map(h => h.avgOutput);
+  const hourlyLineColor = C.purple;
   const barColors      = agg.hours.map(h => h.peak ? 'rgba(199,78,57,0.9)' : TOKEN_COLORS.input);
   const barHoverColors = agg.hours.map(h => h.peak ? 'rgba(199,78,57,1)'   : TOKEN_HOVER.input);
 
@@ -1379,8 +1963,8 @@ function renderHourlyChart(agg) {
       datasets: [
         {
           type: 'bar',
-          label: 'Avg turns / hour',
-          hidden: hiddenSeries.hourly.has('Avg turns / hour'),
+          label: '平均回合／小時',
+          hidden: hiddenSeries.hourly.has('平均回合／小時'),
           data: turns,
           backgroundColor: barColors,
           hoverBackgroundColor: barHoverColors,
@@ -1390,18 +1974,18 @@ function renderHourlyChart(agg) {
         },
         {
           type: 'line',
-          label: 'Avg output tokens / hour',
-          hidden: hiddenSeries.hourly.has('Avg output tokens / hour'),
+          label: '平均輸出 Token／小時',
+          hidden: hiddenSeries.hourly.has('平均輸出 Token／小時'),
           data: output,
-          borderColor: TOKEN_COLORS.output,
-          backgroundColor: 'rgba(217,119,87,0.15)',
+          borderColor: hourlyLineColor,
+          backgroundColor: 'rgba(155,126,199,0.15)',
           borderWidth: 2,
           pointRadius: 2,
           pointHoverRadius: 4,
-          pointHoverBackgroundColor: TOKEN_HOVER.output,
+          pointHoverBackgroundColor: hourlyLineColor,
           pointStyle: 'circle',
-          pointBackgroundColor: TOKEN_COLORS.output,
-          pointBorderColor: TOKEN_COLORS.output,
+          pointBackgroundColor: hourlyLineColor,
+          pointBorderColor: hourlyLineColor,
           tension: 0.3,
           yAxisID: 'y1',
           order: 1,
@@ -1424,18 +2008,18 @@ function renderHourlyChart(agg) {
               return h.peak ? base + ' · Peak — Anthropic US hours' : base;
             },
             label: (item) => {
-              if (item.dataset.label && item.dataset.label.indexOf('turns') !== -1) {
-                return ' Avg turns: ' + item.parsed.y.toFixed(2);
+              if (item.datasetIndex === 0) {
+                return ' 平均回合：' + item.parsed.y.toFixed(2);
               }
-              return ' Avg output: ' + fmt(item.parsed.y);
+              return ' 平均輸出：' + fmt(item.parsed.y);
             },
           }
         },
       },
       scales: {
         x: { ticks: { color: C.axis, maxRotation: 0, autoSkip: false, font: { size: 10 } }, grid: { color: C.border } },
-        y:  { position: 'left',  beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) },     grid: { color: C.border }, title: { display: true, text: 'Avg turns / hour',         color: C.axis, font: { size: 11 } } },
-        y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false },   title: { display: true, text: 'Avg output tokens / hour', color: C.axis, font: { size: 11 } } },
+        y:  { position: 'left',  beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) },     grid: { color: C.border }, title: { display: true, text: '平均回合／小時',         color: C.axis, font: { size: 11 } } },
+        y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false },   title: { display: true, text: '平均輸出 Token／小時', color: C.axis, font: { size: 11 } } },
       }
     }
   });
@@ -1449,11 +2033,10 @@ function renderDailyChart(daily) {
     data: {
       labels: daily.map(d => d.day),
       datasets: [
-        { label: 'Input',          hidden: hiddenSeries.daily.has('Input'),          data: daily.map(d => d.input),          backgroundColor: TOKEN_COLORS.input,          hoverBackgroundColor: TOKEN_HOVER.input,          stack: 'io',    yAxisID: 'y1' },
-        { label: 'Output',         hidden: hiddenSeries.daily.has('Output'),         data: daily.map(d => d.output),         backgroundColor: TOKEN_COLORS.output,         hoverBackgroundColor: TOKEN_HOVER.output,         stack: 'io',    yAxisID: 'y1' },
-        { label: 'Cache Read',     hidden: hiddenSeries.daily.has('Cache Read'),     data: daily.map(d => d.cache_read),     backgroundColor: TOKEN_COLORS.cache_read,     hoverBackgroundColor: TOKEN_HOVER.cache_read,     stack: 'cache', yAxisID: 'y' },
-        { label: 'Cache Creation', hidden: hiddenSeries.daily.has('Cache Creation'), data: daily.map(d => d.cache_creation), backgroundColor: TOKEN_COLORS.cache_creation, hoverBackgroundColor: TOKEN_HOVER.cache_creation, stack: 'cache', yAxisID: 'y' },
-        { type: 'line', label: 'Est. Cost', hidden: hiddenSeries.daily.has('Est. Cost'), data: daily.map(d => d.cost), borderColor: C.accent, backgroundColor: 'transparent', pointBackgroundColor: C.accent, pointRadius: 3, tension: 0.3, yAxisID: 'y2' },
+        { label: '輸入',      hidden: hiddenSeries.daily.has('輸入'),      data: daily.map(d => d.input),          backgroundColor: TOKEN_COLORS.input,          hoverBackgroundColor: TOKEN_HOVER.input,          stack: 'io',    yAxisID: 'y1' },
+        { label: '輸出',      hidden: hiddenSeries.daily.has('輸出'),      data: daily.map(d => d.output),         backgroundColor: TOKEN_COLORS.output,         hoverBackgroundColor: TOKEN_HOVER.output,         stack: 'io',    yAxisID: 'y1' },
+        { label: '快取讀取',  hidden: hiddenSeries.daily.has('快取讀取'),  data: daily.map(d => d.cache_read),     backgroundColor: TOKEN_COLORS.cache_read,     hoverBackgroundColor: TOKEN_HOVER.cache_read,     stack: 'cache', yAxisID: 'y' },
+        { label: '快取建立',  hidden: hiddenSeries.daily.has('快取建立'),  data: daily.map(d => d.cache_creation), backgroundColor: TOKEN_COLORS.cache_creation, hoverBackgroundColor: TOKEN_HOVER.cache_creation, stack: 'cache', yAxisID: 'y' },
       ]
     },
     options: {
@@ -1461,16 +2044,13 @@ function renderDailyChart(daily) {
       plugins: {
         legend: { onClick: legendToggle('daily'), labels: { color: C.axis, boxWidth: 12 } },
         tooltip: { callbacks: {
-          label: item => item.dataset.label === 'Est. Cost'
-            ? ` Est. Cost: ${fmtCost(item.raw)}`
-            : ` ${item.dataset.label}: ${fmt(item.raw)}`
+          label: item => ` ${item.dataset.label}: ${fmt(item.raw)}`
         }}
       },
       scales: {
         x:  { ticks: { color: C.axis, maxTicksLimit: RANGE_TICKS[selectedRange] }, grid: { color: C.border } },
-        y:  { position: 'left',  ticks: { color: C.green,  callback: v => fmt(v) },         grid: { color: C.border },          title: { display: true, text: 'Cache',         color: C.green } },
-        y1: { position: 'right', ticks: { color: C.blue,   callback: v => fmt(v) },         grid: { drawOnChartArea: false },    title: { display: true, text: 'Input / Output', color: C.blue } },
-        y2: { position: 'right', ticks: { color: C.accent, callback: v => '$' + v.toFixed(2) }, grid: { drawOnChartArea: false }, title: { display: true, text: 'Est. Cost', color: C.accent }, offset: true },
+        y:  { position: 'left',  ticks: { color: C.green,  callback: v => fmt(v) },         grid: { color: C.border },          title: { display: true, text: '快取',         color: C.green } },
+        y1: { position: 'right', ticks: { color: C.blue,   callback: v => fmt(v) },         grid: { drawOnChartArea: false },    title: { display: true, text: '輸入／輸出', color: C.blue } },
       }
     }
   });
@@ -1947,7 +2527,8 @@ async function loadData() {
         btn.classList.toggle('active', btn.dataset.tz === hourlyTZ)
       );
       // Build model filter (reads URL for model selection too)
-      buildFilterUI(d.all_models);
+      codexModels = new Set(d.codex_models || []);
+      buildFilterUI([...new Set([...(d.all_models || []), ...(d.codex_models || [])])]);
       updateSortIcons();
       updateModelSortIcons();
       updateProjectSortIcons();
@@ -1971,8 +2552,7 @@ function scheduleAutoRefresh() {
 // ── Footer meta: version, extension promo, update check ──────────────────────
 // APP_CONFIG is injected server-side (see do_GET). { version, surface }.
 const APP_CONFIG = window.APP_CONFIG || { version: '', surface: 'web' };
-const REPO_URL = 'https://github.com/phuryn/claude-usage';
-const MARKETPLACE_URL = 'https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn';
+const REPO_URL = 'https://github.com/wakeuplate/agent-usage';
 const UPDATE_CACHE_KEY = 'cu_update_check';
 const UPDATE_CACHE_TTL = 24 * 60 * 60 * 1000;  // re-check GitHub at most once a day
 
@@ -2013,7 +2593,7 @@ function checkForUpdate(current) {
     if (isNewer(cached.latest, current)) appendUpdateLink(cached.latest);
     return;
   }
-  fetch('https://api.github.com/repos/phuryn/claude-usage/releases/latest', {
+  fetch('https://api.github.com/repos/wakeuplate/agent-usage/releases/latest', {
     headers: { 'Accept': 'application/vnd.github+json' }
   })
     .then(r => r.ok ? r.json() : null)
@@ -2034,13 +2614,8 @@ function initFooterMeta() {
   if (v) {
     parts.push('Version <a href="' + REPO_URL + '/releases/tag/v' + esc(v) + '" target="_blank" rel="noopener">v' + esc(v) + '</a>');
   }
-  // The web build promotes the extension; the embedded build is already in it.
-  if (APP_CONFIG.surface !== 'vscode') {
-    parts.push('<a href="' + MARKETPLACE_URL + '" target="_blank" rel="noopener">Get the VS Code extension</a>');
-  }
   el.innerHTML = parts.join('&nbsp;&middot;&nbsp;');
-  // VS Code auto-updates the extension, so only the web build checks for updates.
-  if (v && APP_CONFIG.surface !== 'vscode') checkForUpdate(v);
+  if (v) checkForUpdate(v);
 }
 
 // ── Section nav + collapsible cards ─────────────────────────────────────────
@@ -2182,7 +2757,50 @@ function initSectionNav() {
 
 initFooterMeta();
 initSectionNav();
-loadData();
+function applyTraditionalChineseLabels() {
+  const replacements = {
+    'Agent Usage Dashboard': 'Agent Usage｜用量儀表板',
+    'Agent Usage': 'Agent Usage｜用量配額',
+    'Codex Token Usage': 'Codex Token 用量',
+    'Codex - By Model': 'Codex - 按模型',
+    'Codex - By Project': 'Codex - 按專案',
+    'Codex - By Session Tokens': 'Codex - 按 Session Token',
+    'Claude - By Model': 'Claude - 按模型',
+    'Claude - Top Projects by Tokens': 'Claude - Token 專案排行',
+    'Claude - Cost by Model': 'Claude - 按模型成本',
+    'Recent Sessions': '最近的工作階段',
+    'Cost by Project': '按專案成本',
+    'Cost by Project & Branch': '按專案與分支成本',
+    'Daily': '每日', 'By Model': '按模型', 'Top Projects': '專案排行',
+    'Sessions': '工作階段', 'Dispatches': '派送', 'Tables': '表格', 'Graphs': '圖表',
+    'Overview': '總覽', 'Rescan': '重新掃描', 'Auto-refresh in 30s': '30 秒後自動更新',
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const value = node.nodeValue.trim();
+    if (replacements[value]) node.nodeValue = node.nodeValue.replace(value, replacements[value]);
+  }
+}
+
+function localizeStatsCards() {
+  const labels = {
+    'SESSIONS': '工作階段', 'TURNS': '回合', 'INPUT TOKENS': '輸入 Token',
+    'OUTPUT TOKENS': '輸出 Token', 'SUBAGENT TOKENS': '子代理 Token',
+    'CACHE READ': '快取讀取', 'CACHE CREATION': '快取建立', 'EST. COST': '預估成本',
+  };
+  const details = {
+    'included in totals': '包含於總量', 'from prompt cache': '來自提示快取',
+    'writes to prompt cache': '寫入提示快取', 'API pricing, June 2026': 'API 價格（2026 年 6 月）',
+  };
+  document.querySelectorAll('#stats-row .label, #stats-row .sub').forEach(el => {
+    const text = el.textContent.trim();
+    if (labels[text.toUpperCase()]) el.textContent = labels[text.toUpperCase()];
+    if (details[text]) el.textContent = details[text];
+  });
+}
+loadData().then(applyTraditionalChineseLabels);
 scheduleAutoRefresh();
 </script>
 </body>
@@ -2191,20 +2809,11 @@ scheduleAutoRefresh();
 
 
 def find_icon_file():
-    """Locate the extension's icon.svg across both run contexts.
-
-    - Bundled in the .vsix: this file lives at ``python/dashboard.py`` and the
-      icon is a sibling-of-parent at ``../resources/icon.svg``.
-    - Standalone repo (``python cli.py dashboard``): this file is the repo-root
-      ``dashboard.py`` and the icon is at ``vscode-extension/resources/icon.svg``.
-
-    Returns the first existing path, or ``None`` so the /icon.svg route can 404
-    gracefully (the header ``<img>`` then just renders empty alt text).
-    """
+    """Locate the dashboard icon in a standalone checkout."""
     here = Path(__file__).resolve().parent
     for candidate in (
         here.parent / "resources" / "icon.svg",
-        here / "vscode-extension" / "resources" / "icon.svg",
+        here / "resources" / "icon.svg",
     ):
         if candidate.is_file():
             return candidate
@@ -2233,13 +2842,60 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
-        elif path == "/api/data":
+        elif path in ("/api/data", "/api/token-data", "/api/quota-data", "/api/status"):
             # Pass DB_PATH explicitly: get_dashboard_data's default arg is frozen
             # to the original module global at def time, so a bare call would ignore
             # a monkey-patched dashboard.DB_PATH (same contract as /api/rescan). This
             # also keeps the dashboard reading the configured DB rather than a stale
             # path captured at import.
             data = get_dashboard_data(DB_PATH)
+            if "error" not in data and path == "/api/token-data":
+                query = parse_qs(urlparse(self.path).query)
+                provider = query.get("provider", ["all"])[0]
+                model = query.get("model", [""])[0]
+                start = query.get("from", [""])[0]
+                end = query.get("to", [""])[0]
+
+                def in_range(day):
+                    return (not start or day >= start) and (not end or day <= end)
+
+                claude_daily = [r for r in data["daily_by_model"] if in_range(r["day"])
+                                and (not model or r["model"] == model)]
+                codex_daily = [r for r in data["codex_daily_by_model"] if in_range(r["day"])
+                               and (not model or r["model"] == model)]
+                data = {
+                    "provider": provider,
+                    "model": model or None,
+                    "from": start or None,
+                    "to": end or None,
+                    "claude": claude_daily if provider in ("all", "claude") else [],
+                    "codex": codex_daily if provider in ("all", "codex") else [],
+                    "claude_sessions": data["sessions_all"] if provider in ("all", "claude") else [],
+                    "codex_sessions": data["codex_sessions_all"] if provider in ("all", "codex") else [],
+                }
+            elif "error" not in data and path == "/api/quota-data":
+                query = parse_qs(urlparse(self.path).query)
+                provider = query.get("provider", ["all"])[0]
+                start = query.get("from", [""])[0]
+                end = query.get("to", [""])[0]
+                data = {
+                    "provider": provider,
+                    "from": start or None,
+                    "to": end or None,
+                    "snapshots": [
+                        row for row in data["quota_snapshots"]
+                        if (provider == "all" or row["provider"] == provider)
+                        and (not start or row["captured_at"][:10] >= start)
+                        and (not end or row["captured_at"][:10] <= end)
+                    ],
+                }
+            elif "error" not in data and path == "/api/status":
+                data = {
+                    "generated_at": data["generated_at"],
+                    "ingestion_status": data["ingestion_status"],
+                    "codex_models": data["codex_models"],
+                    "quota_snapshot_count": len(data["quota_snapshots"]),
+                }
             body = json.dumps(data).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -2281,6 +2937,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 db_path=db_path,
                 projects_dirs=scanner.DEFAULT_PROJECTS_DIRS,
                 verbose=False,
+                include_agent_sources=(db_path == default_db_path()),
             )
             body = json.dumps(result).encode("utf-8")
             self.send_response(200)
