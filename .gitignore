@@ -9,3 +9,6 @@ build/
 
 .pr-candidates.md
 /tmp/
+
+# Local planning and review archive; do not publish internal project notes.
+docs/archive/20260712/
