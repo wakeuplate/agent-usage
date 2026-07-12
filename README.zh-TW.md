@@ -11,11 +11,19 @@
 - Claude 與 Codex 的摘要比較
 - 繁體中文介面、圖表標籤與提示文字
 
+## 這個工具的特色
+
+- **一個頁面看兩個 agent：** Claude 的 Token 歷史與 Codex 的 Token event 放在同一個儀表板，但資料不同的地方會分開標示。
+- **Token 與 quota 分開：** Token 圖表回答「過去用了多少」；五小時與每週 quota 圖表回答「目前額度用了多少」。
+- **Codex 可拆解：** 在本機事件有提供資料時，可依每日、每小時、模型、專案與工作階段查看。
+- **可重用 UsageTray 資料：** 優先讀取你現有的 [wakeuplate/usage-tray](https://github.com/wakeuplate/usage-tray) 清理快照；沒有安裝 UsageTray 也能單獨使用。
+- **隱私優先：** 使用獨立資料庫，不會寫回 Claude 或 Codex 憑證。
+
 ## 先知道的限制
 
 Quota 是「目前用量狀態」，不是 Token 歷史。Claude quota 採取唯讀方式讀取本機登入狀態與用量端點；如果 Claude 修改端點、登入狀態過期，只有 quota 區塊可能變成過期或無資料，Token 報表仍可使用。
 
-如果本機已安裝 UsageTray，Agent Usage 會優先使用它產生的已清理快照，避免重複請求。程式不會自動更新或寫回 Claude 憑證；quota 也不應被視為官方帳單紀錄。
+如果本機已安裝 [UsageTray](https://github.com/wakeuplate/usage-tray)，Agent Usage 會優先使用它產生的已清理快照，避免重複請求。UsageTray 不是必要安裝項目，Agent Usage 本身包含相容的快照讀取方式。程式不會自動更新或寫回 Claude 憑證；quota 也不應被視為官方帳單紀錄。
 
 ## 會讀取哪些資料
 
@@ -119,6 +127,20 @@ Credits 不是美元，也不是訂閱額度餘額。若來源沒有 Claude 對�
 Claude 成本依 Anthropic API 價格（2026 年 6 月）計算：[claude.com/pricing#api](https://claude.com/pricing#api)。這只是 API 價格換算；如果你使用 Pro 或 Max，實際付費方式是訂閱制，不是逐 Token 計費。
 
 Codex 顯示的是 credits，依 Token-based rate card 計算，並與 Claude 的美元成本分開。
+
+Claude API 價格表（每 MTok）：
+
+| 模型 | 輸入 | 輸出 | 快取建立 | 快取讀取 |
+|---|---:|---:|---:|---:|
+| claude-fable-5 | $10.00 | $50.00 | $12.50 | $1.00 |
+| claude-mythos-5 | $10.00 | $50.00 | $12.50 | $1.00 |
+| claude-opus-4-8 | $5.00 | $25.00 | $6.25 | $0.50 |
+| claude-opus-4-7 | $5.00 | $25.00 | $6.25 | $0.50 |
+| claude-opus-4-6 | $5.00 | $25.00 | $6.25 | $0.50 |
+| claude-sonnet-4-6 | $3.00 | $15.00 | $3.75 | $0.30 |
+| claude-haiku-4-5 | $1.00 | $5.00 | $1.25 | $0.10 |
+
+只有名稱包含 `fable`、`mythos`、`opus`、`sonnet` 或 `haiku` 的模型會計入 Claude 成本；未知模型與本機模型顯示為 `n/a`，不會被套用錯誤價格。
 
 ## 上游與授權
 

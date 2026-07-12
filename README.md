@@ -10,6 +10,14 @@
 
 This project is an Agent Usage Dashboard fork of [phuryn/claude-usage](https://github.com/phuryn/claude-usage). It keeps the upstream Claude token views and adds Codex token analysis, UsageTray-compatible quota snapshots, cross-agent summaries, and Traditional Chinese UI labels.
 
+### What makes this different
+
+- **One dashboard for two agents:** Claude token history and Codex token events live in the same report, with separate labels where their data models differ.
+- **Token and quota stay separate:** token charts show historical activity; five-hour and weekly quota charts show current capacity windows.
+- **Useful Codex breakdowns:** daily, hourly, model, project, and session views are shown when the local Codex events provide those fields.
+- **UsageTray reuse:** quota snapshots can be read from your existing [wakeuplate/usage-tray](https://github.com/wakeuplate/usage-tray) data, so the dashboard does not require UsageTray to be installed and does not duplicate a fresh request when a sanitized snapshot is available.
+- **Privacy-first local storage:** the application uses its own database and never writes back to Claude or Codex credentials.
+
 Claude Code writes detailed usage logs locally — token counts, models, sessions, projects — regardless of your plan. This dashboard reads those logs and turns them into charts and cost estimates. Works on API, Pro, and Max plans.
 
 ![Agent Usage Dashboard](docs/screenshot.png)
@@ -25,7 +33,7 @@ Available as a **web app** (`python cli.py dashboard`) and as a [**VS Code exten
 
 The optional Claude quota panel uses the same read-only approach used by UsageTray: it reads the existing local Claude login state in memory and requests the current usage window from Claude's OAuth usage endpoint. That endpoint is not a publicly documented, long-term stability guarantee. Claude may change or disable it, or the login state may expire.
 
-If that happens, only the Claude quota panel becomes unavailable or stale. Token history and the rest of the dashboard continue to work. This project does not automatically refresh or write back Claude credentials. When UsageTray is installed, Agent Usage prefers its fresh sanitized snapshot and avoids an extra quota request. Quota collection is best-effort and must not be treated as an official billing or account record.
+If that happens, only the Claude quota panel becomes unavailable or stale. Token history and the rest of the dashboard continue to work. This project does not automatically refresh or write back Claude credentials. When [UsageTray](https://github.com/wakeuplate/usage-tray) is installed, Agent Usage prefers its fresh sanitized snapshot and avoids an extra quota request. UsageTray is optional because Agent Usage includes compatible snapshot-reading behavior itself. Quota collection is best-effort and must not be treated as an official billing or account record.
 
 ## What this tracks
 
