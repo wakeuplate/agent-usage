@@ -1,18 +1,21 @@
-# Claude Code Usage Dashboard
+# Agent Usage Dashboard
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![claude-code](https://img.shields.io/badge/claude--code-black?style=flat-square)](https://claude.ai/code)
 [![Companion: burnstop](https://img.shields.io/badge/companion-burnstop-blue?style=flat-square)](https://github.com/phuryn/burnstop)
 
-**Pro and Max subscribers get a progress bar. This gives you the full picture.**
+**A local, privacy-first usage dashboard for Claude Code and Codex.**
+
+This project is an Agent Usage Dashboard fork of [phuryn/claude-usage](https://github.com/phuryn/claude-usage). It keeps the upstream Claude token views and adds Codex token analysis, UsageTray-compatible quota snapshots, cross-agent summaries, and Traditional Chinese UI labels.
 
 Claude Code writes detailed usage logs locally — token counts, models, sessions, projects — regardless of your plan. This dashboard reads those logs and turns them into charts and cost estimates. Works on API, Pro, and Max plans.
 
-![Claude Usage Dashboard](docs/screenshot.png)
+![Agent Usage Dashboard](docs/screenshot.png)
 
 Available as a **web app** (`python cli.py dashboard`) and as a [**VS Code extension**](https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn).
 
-**Created by:** [The Product Compass Newsletter](https://www.productcompass.pm)
+**Upstream:** [phuryn/claude-usage](https://github.com/phuryn/claude-usage)<br>
+**Traditional Chinese terminology:** [joshhu/claude-usage](https://github.com/joshhu/claude-usage)
 
 ---
 
@@ -68,15 +71,15 @@ Installs the `claude-usage` command without a clone (works with [`pipx`](https:/
 
 ### macOS / Linux (clone)
 ```
-git clone https://github.com/phuryn/claude-usage
-cd claude-usage
+git clone https://github.com/wakeuplate/agent-usage
+cd agent-usage
 python3 cli.py dashboard
 ```
 
 ### Windows
 ```
-git clone https://github.com/phuryn/claude-usage
-cd claude-usage
+git clone https://github.com/wakeuplate/agent-usage
+cd agent-usage
 python cli.py dashboard
 ```
 
@@ -146,11 +149,11 @@ Claude Code writes one JSONL file per session to `~/.claude/projects/`. Each lin
 
 ### Codex data
 
-When Codex session JSONL files are available under `~/.codex/sessions/`, Agent Usage reads token-count events into its independent database. The Codex section reports daily tokens and model/project breakdowns. Project names are compact labels derived from the session working directory (`cwd`); the full path is not exposed in the dashboard or exported data. Existing events are re-checked on the next scan so the project label can be backfilled after an upgrade.
+When Codex session JSONL files are available under `~/.codex/sessions/`, Agent Usage reads token-count events into its independent database. The Codex section reports daily tokens and model/project/session breakdowns, plus an average-hourly view. Project names are compact labels derived from the session working directory (`cwd`); the full path is not exposed in the dashboard or exported data. Existing events are re-checked on the next scan so the project label can be backfilled after an upgrade.
 
 Codex usage can also show an estimated **credit** total using the OpenAI Codex token-based rate card. This is credits, not USD and not a statement of your included subscription balance. Models without a known rate remain unpriced; the rate card can differ for legacy Enterprise workspaces.
 
-The Codex section can be grouped by day, model, project, and session because those fields are present in local Codex session JSONL. Claude-only cache-read/cache-creation breakdowns, Claude subagent metadata, and a Codex USD cost table are not inferred when the source does not provide equivalent fields; the dashboard labels Codex credits separately instead.
+The Codex section can be grouped by day, model, project, and session because those fields are present in local Codex session JSONL. Claude-only cache-read/cache-creation breakdowns, Claude subagent metadata, and a Codex USD cost table are not inferred when the source does not provide equivalent fields; the dashboard labels Codex credits separately instead. If a source does not expose a Claude-equivalent field, the dashboard intentionally reports that limitation rather than guessing.
 
 ---
 
