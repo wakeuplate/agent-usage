@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Agent Usage Dashboard
+
+- Added independent Codex token ingestion with project attribution from sanitized session working-directory metadata.
+- Added a Codex · By Project token chart and migration-safe backfill for existing Codex events.
+- Kept Codex cost estimation disabled because subscription credits and API pricing are different billing systems.
+
 ## v1.5.5 — 2026-07-10
 
 ### Dashboard

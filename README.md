@@ -144,6 +144,12 @@ Claude Code writes one JSONL file per session to `~/.claude/projects/`. Each lin
 
 `dashboard.py` serves a single-page dashboard on `localhost:8080` with Chart.js charts (loaded from CDN). It auto-refreshes every 30 seconds and supports model filtering and a date-range dropdown with bookmarkable URLs. A sticky section nav jumps between sections, and every chart/table can be collapsed (remembered across reloads). The bind address and port can be configured with the `--host` and `--port` flags, or the `HOST` and `PORT` environment variables (defaults: `localhost`, `8080`).
 
+### Codex data
+
+When Codex session JSONL files are available under `~/.codex/sessions/`, Agent Usage reads token-count events into its independent database. The Codex section reports daily tokens and model/project breakdowns. Project names are compact labels derived from the session working directory (`cwd`); the full path is not exposed in the dashboard or exported data. Existing events are re-checked on the next scan so the project label can be backfilled after an upgrade.
+
+Codex subscription quotas and API prices are intentionally not estimated. Subscription credit rules and API billing rates are separate products and can change independently; the dashboard shows Codex token counts only until an explicit pricing contract is added.
+
 ---
 
 ## Cost estimates

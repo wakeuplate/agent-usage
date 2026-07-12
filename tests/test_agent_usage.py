@@ -114,6 +114,24 @@ class TestAgentIngestion(unittest.TestCase):
             else:
                 os.environ["AGENT_USAGE_DB"] = old
 
+    def test_existing_codex_rows_receive_project_during_rescan(self):
+        sessions = self.root / "sessions"
+        sessions.mkdir()
+        source = sessions / "synthetic.jsonl"
+        self.conn.execute(
+            "INSERT INTO codex_turns (source_path, event_id, session_id, project_name, model) VALUES (?, ?, ?, ?, ?)",
+            (str(source), "e1", "s", "unknown", "m"),
+        )
+        self.conn.commit()
+        source.write_text(
+            '{"type":"session_meta","payload":{"id":"s","cwd":"C:\\\\synthetic\\\\agent-usage"}}\n'
+            '{"type":"token_count","event_id":"e1","payload":{"info":{"last_token_usage":{"total_tokens":1}}}}\n',
+            encoding="utf-8",
+        )
+        ingest_codex_directory(self.conn, sessions)
+        project = self.conn.execute("SELECT project_name FROM codex_turns WHERE event_id = 'e1'").fetchone()[0]
+        self.assertEqual(project, "synthetic/agent-usage")
+
 
 class TestQuotaAdapter(unittest.TestCase):
     def test_flatten_keeps_provider_window_and_source(self):
