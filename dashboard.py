@@ -396,6 +396,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .filter-sep { width: 1px; height: 22px; background: var(--border); flex-shrink: 0; }
   /* Model multi-select: visible chips keep the common choices one click away. */
   .model-select { flex: 1 1 420px; min-width: 0; }
+  .model-presets { display: inline-flex; gap: 4px; margin-bottom: 6px; }
+  .model-preset { min-height: 26px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 11px; cursor: pointer; }
+  .model-preset:hover, .model-preset[aria-pressed="true"] { color: var(--text); background: var(--raised); border-color: var(--border); }
   .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
   .model-chip:hover { border-color: var(--accent); color: var(--text); background: var(--raised); }
@@ -555,6 +558,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div id="filter-bar">
   <div class="filter-label">Models</div>
   <div class="model-select" id="model-select">
+    <div class="model-presets" role="group" aria-label="Model presets">
+      <button type="button" class="model-preset" data-preset="all" aria-pressed="true" onclick="selectModelPreset('all')">All</button>
+      <button type="button" class="model-preset" data-preset="claude" aria-pressed="false" onclick="selectModelPreset('claude')">Claude</button>
+      <button type="button" class="model-preset" data-preset="codex" aria-pressed="false" onclick="selectModelPreset('codex')">Codex</button>
+    </div>
     <div class="model-options" id="model-checkboxes" role="group" aria-label="Model filter"></div>
   </div>
   <div class="filter-sep"></div>
@@ -772,6 +780,7 @@ function esc(s) {
 let rawData = null;
 let selectedModels = new Set();
 let allModelsList = [];
+let codexModels = new Set();
 let selectedRange = '30d';
 let charts = {};
 let sessionSortCol = 'last';
@@ -1161,6 +1170,28 @@ function updateModelFilterState() {
   document.querySelectorAll('#model-checkboxes .model-chip').forEach(btn => {
     btn.setAttribute('aria-pressed', selectedModels.has(btn.dataset.model) ? 'true' : 'false');
   });
+  const presets = {
+    all: allModelsList,
+    claude: allModelsList.filter(model => !codexModels.has(model)),
+    codex: allModelsList.filter(model => codexModels.has(model)),
+  };
+  document.querySelectorAll('.model-preset').forEach(btn => {
+    const target = presets[btn.dataset.preset] || [];
+    const active = target.length === selectedModels.size && target.every(model => selectedModels.has(model));
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function selectModelPreset(preset) {
+  const targets = {
+    all: allModelsList,
+    claude: allModelsList.filter(model => !codexModels.has(model)),
+    codex: allModelsList.filter(model => codexModels.has(model)),
+  };
+  selectedModels = new Set(targets[preset] || allModelsList);
+  updateModelFilterState();
+  updateURL();
+  applyFilter();
 }
 
 function toggleModelButton(button) {
@@ -1533,8 +1564,8 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
     })},
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
       x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: 'Local time', color: C.axis } },
-      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used', color: C.axis } },
-    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '' } } } }
+      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used %', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '', label: item => `${item.dataset.label}: ${Number(item.raw).toFixed(1)}% used` } } } }
   });
   if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps remain blank`;
 }
@@ -2184,6 +2215,7 @@ async function loadData() {
         btn.classList.toggle('active', btn.dataset.tz === hourlyTZ)
       );
       // Build model filter (reads URL for model selection too)
+      codexModels = new Set(d.codex_models || []);
       buildFilterUI([...new Set([...(d.all_models || []), ...(d.codex_models || [])])]);
       updateSortIcons();
       updateModelSortIcons();
