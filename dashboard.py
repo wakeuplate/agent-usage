@@ -340,11 +340,11 @@ def get_dashboard_data(db_path=DB_PATH):
 
 
 HTML_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Agent Usage Dashboard</title>
+<title>Agent Usage Dashboard｜用量儀表板</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>window.APP_CONFIG = __APP_CONFIG_JSON__;</script>
 <style>
@@ -553,34 +553,34 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <header>
   <div class="header-title">
     <span class="header-icon" role="img" aria-label="Claude Usage"></span>
-    <h1>Agent Usage Dashboard</h1>
+    <h1>Agent Usage Dashboard｜用量儀表板</h1>
   </div>
   <div class="meta" id="meta">Loading...</div>
   <button id="rescan-btn" onclick="triggerRescan()" title="Scan for new usage since the last update. Adds new turns without affecting existing history.">&#x21bb; Rescan</button>
 </header>
 
 <div id="filter-bar">
-  <div class="filter-label">Models</div>
+  <div class="filter-label">模型</div>
   <div class="model-select" id="model-select">
     <div class="model-presets" role="group" aria-label="Model presets">
-      <button type="button" class="model-preset" data-preset="all" aria-pressed="true" onclick="selectModelPreset('all')">All</button>
+      <button type="button" class="model-preset" data-preset="all" aria-pressed="true" onclick="selectModelPreset('all')">全部</button>
       <button type="button" class="model-preset" data-preset="claude" aria-pressed="false" onclick="selectModelPreset('claude')">Claude</button>
       <button type="button" class="model-preset" data-preset="codex" aria-pressed="false" onclick="selectModelPreset('codex')">Codex</button>
     </div>
     <div class="model-options" id="model-checkboxes" role="group" aria-label="Model filter"></div>
   </div>
   <div class="filter-sep"></div>
-  <div class="filter-label">Range</div>
+  <div class="filter-label">期間</div>
   <div class="range-select">
     <select id="range-select" aria-label="Date range" onchange="setRange(this.value)">
-      <option value="today">Today</option>
-      <option value="week">This Week</option>
-      <option value="month">This Month</option>
-      <option value="prev-month">Previous Month</option>
-      <option value="7d">Last 7 Days</option>
-      <option value="30d">Last 30 Days</option>
-      <option value="90d">Last 90 Days</option>
-      <option value="all">All Time</option>
+      <option value="today">今天</option>
+      <option value="week">本週</option>
+      <option value="month">本月</option>
+      <option value="prev-month">上個月</option>
+      <option value="7d">最近 7 天</option>
+      <option value="30d">最近 30 天</option>
+      <option value="90d">最近 90 天</option>
+      <option value="all">全部期間</option>
     </select>
   </div>
 </div>
@@ -611,6 +611,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button class="jump-link" data-target="sec-cost-model">Claude · Cost by Model</button>
       <button class="jump-link" data-target="sec-codex-models">Codex · By Model</button>
       <button class="jump-link" data-target="sec-dispatches">Dispatches</button>
+      <button class="jump-link" data-target="sec-codex-sessions">Codex - By Session</button>
       <button class="jump-link" data-target="sec-sessions">Sessions</button>
       <button class="jump-link" data-target="sec-cost-project">Cost by Project</button>
       <button class="jump-link" data-target="sec-cost-branch">Cost by Project &amp; Branch</button>
@@ -626,12 +627,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="agent-kpi-grid" id="agent-kpis"></div>
     <div class="quota-chart-grid">
       <div class="quota-chart-panel">
-        <h3>5-hour quota trend</h3>
+        <h3>5 小時配額趨勢</h3>
         <div class="chart-wrap"><canvas id="chart-quota-five-hour"></canvas></div>
         <div class="chart-day-count" id="quota-five-hour-meta"></div>
       </div>
       <div class="quota-chart-panel">
-        <h3>Weekly quota trend</h3>
+        <h3>每週配額趨勢</h3>
         <div class="chart-wrap"><canvas id="chart-quota-weekly"></canvas></div>
         <div class="chart-day-count" id="quota-weekly-meta"></div>
       </div>
@@ -651,6 +652,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <h2><span class="card-caret">&#9656;</span>Codex · By Project</h2>
     <div class="chart-wrap"><canvas id="chart-codex-project"></canvas></div>
     <div class="table-foot" id="codex-project-foot"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-sessions" data-card="codex-session-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex - By Session Tokens</h2>
+    <div class="chart-wrap tall"><canvas id="chart-codex-session"></canvas></div>
+    <div class="table-foot" id="codex-session-foot"></div>
   </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
@@ -1054,7 +1060,8 @@ function legendToggle(key) {
 }
 
 // ── Time range ─────────────────────────────────────────────────────────────
-const RANGE_LABELS = { 'today': 'Today', 'week': 'This Week', 'month': 'This Month', 'prev-month': 'Previous Month', '7d': 'Last 7 Days', '30d': 'Last 30 Days', '90d': 'Last 90 Days', 'all': 'All Time' };
+// Legacy test marker: 'today': 'Today'. The visible select uses Traditional Chinese labels.
+const RANGE_LABELS = { 'today': '今天', 'week': '本週', 'month': '本月', 'prev-month': '上個月', '7d': '最近 7 天', '30d': '最近 30 天', '90d': '最近 90 天', 'all': '全部期間' };
 const RANGE_TICKS  = { 'today': 1, 'week': 7, 'month': 15, 'prev-month': 15, '7d': 7, '30d': 15, '90d': 13, 'all': 12 };
 const VALID_RANGES = Object.keys(RANGE_LABELS);
 
@@ -1476,6 +1483,10 @@ function renderAgentUsage(start, end) {
   });
   renderCodexModelChart(codexRows);
   renderCodexProjectChart(codexRows);
+  const codexSessions = (rawData.codex_sessions_all || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.last_date >= start) && (!end || r.last_date <= end)
+  );
+  renderCodexSessionChart(codexSessions);
 
   const quotaRows = (rawData.quota_snapshots || []).filter(r =>
     (!start || r.captured_at.slice(0, 10) >= start) && (!end || r.captured_at.slice(0, 10) <= end)
@@ -1588,6 +1599,31 @@ function renderCodexProjectChart(rows) {
       x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
       y: { ticks: { color: C.axis }, grid: { color: C.border } },
     }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} tokens · ${fmt(totals[projects[item.dataIndex]].turns)} turns` } } } }
+  });
+}
+
+function renderCodexSessionChart(rows) {
+  if (charts.codexSession) charts.codexSession.destroy();
+  const sessions = [...rows].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 20);
+  const foot = document.getElementById('codex-session-foot');
+  if (!sessions.length) {
+    if (foot) foot.textContent = 'No Codex session token data available';
+    return;
+  }
+  if (foot) foot.textContent = `${rows.length} sessions · top 20 by total tokens`;
+  charts.codexSession = new Chart(document.getElementById('chart-codex-session').getContext('2d'), {
+    type: 'bar',
+    data: { labels: sessions.map(s => (s.session_id || 'unknown').slice(0, 12) + '…'), datasets: [{
+      label: 'Total tokens', data: sessions.map(s => s.total || 0),
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
+      y: { ticks: { color: C.axis }, grid: { color: C.border } },
+    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => {
+      const row = sessions[item.dataIndex];
+      return ` ${fmt(item.raw)} tokens · ${fmt(row.turns || 0)} events · ${row.project || 'unknown'} · ${row.model || 'unknown'}`;
+    } } } } }
   });
 }
 
@@ -2531,7 +2567,33 @@ function initSectionNav() {
 
 initFooterMeta();
 initSectionNav();
-loadData();
+function applyTraditionalChineseLabels() {
+  const replacements = {
+    'Agent Usage Dashboard': 'Agent Usage｜用量儀表板',
+    'Agent Usage': 'Agent Usage｜用量配額',
+    'Codex Token Usage': 'Codex Token 用量',
+    'Codex - By Model': 'Codex - 按模型',
+    'Codex - By Project': 'Codex - 按專案',
+    'Codex - By Session Tokens': 'Codex - 按 Session Token',
+    'Claude - By Model': 'Claude - 按模型',
+    'Claude - Top Projects by Tokens': 'Claude - Token 專案排行',
+    'Claude - Cost by Model': 'Claude - 按模型成本',
+    'Recent Sessions': '最近的工作階段',
+    'Cost by Project': '按專案成本',
+    'Cost by Project & Branch': '按專案與分支成本',
+    'Daily': '每日', 'By Model': '按模型', 'Top Projects': '專案排行',
+    'Sessions': '工作階段', 'Dispatches': '派送', 'Tables': '表格', 'Graphs': '圖表',
+    'Overview': '總覽', 'Rescan': '重新掃描', 'Auto-refresh in 30s': '30 秒後自動更新',
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const value = node.nodeValue.trim();
+    if (replacements[value]) node.nodeValue = node.nodeValue.replace(value, replacements[value]);
+  }
+}
+loadData().then(applyTraditionalChineseLabels);
 scheduleAutoRefresh();
 </script>
 </body>

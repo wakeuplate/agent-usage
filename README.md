@@ -150,6 +150,8 @@ When Codex session JSONL files are available under `~/.codex/sessions/`, Agent U
 
 Codex usage can also show an estimated **credit** total using the OpenAI Codex token-based rate card. This is credits, not USD and not a statement of your included subscription balance. Models without a known rate remain unpriced; the rate card can differ for legacy Enterprise workspaces.
 
+The Codex section can be grouped by day, model, project, and session because those fields are present in local Codex session JSONL. Claude-only cache-read/cache-creation breakdowns, Claude subagent metadata, and a Codex USD cost table are not inferred when the source does not provide equivalent fields; the dashboard labels Codex credits separately instead.
+
 ---
 
 ## Cost estimates
