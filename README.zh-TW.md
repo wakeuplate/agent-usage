@@ -11,6 +11,12 @@
 - Claude 與 Codex 的摘要比較
 - 繁體中文介面、圖表標籤與提示文字
 
+## 儀表板畫面
+
+![Agent Usage Dashboard 概覽](docs/agent-usage-overview.png)
+
+儀表板把 Claude Token 歷史、Codex Token 分析與 quota 視窗放在同一個深色介面中。截圖是本機資料範例；實際總量與可用區塊會依每台電腦的紀錄而不同。
+
 ## 這個工具的特色
 
 - **一個頁面看兩個 agent：** Claude 的 Token 歷史與 Codex 的 Token event 放在同一個儀表板，但資料不同的地方會分開標示。
@@ -144,6 +150,17 @@ Credits 不是美元，也不是訂閱額度餘額。若來源沒有 Claude 對�
 Claude 成本依 Anthropic API 價格（2026 年 6 月）計算：[claude.com/pricing#api](https://claude.com/pricing#api)。這只是 API 價格換算；如果你使用 Pro 或 Max，實際付費方式是訂閱制，不是逐 Token 計費。
 
 Codex 顯示的是 credits，依 Token-based rate card 計算，並與 Claude 的美元成本分開。
+
+儀表板目前套用的 Codex credits（每 1M Token）如下：
+
+| 模型 | 輸入 | 快取輸入 | 輸出 |
+|---|---:|---:|---:|
+| gpt-5.5 | 125 | 12.50 | 750 |
+| gpt-5.4 | 62.5 | 6.25 | 375 |
+| gpt-5.6-sol | 125 | 12.50 | 750 |
+| gpt-5.6-terra | 62.5 | 6.25 | 375 |
+
+這些是 Codex **credits**，不是 OpenAI API 的美元價格。參考來源是 [OpenAI Codex rate card](https://help.openai.com/en/articles/20001106-codex-rate-card)；少數仍使用舊制 rate card 的 Enterprise workspace 可能不同。
 
 Claude API 價格表（每 MTok）：
 

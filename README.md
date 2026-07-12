@@ -20,7 +20,11 @@ This project is an Agent Usage Dashboard fork of [phuryn/claude-usage](https://g
 
 Claude Code writes detailed usage logs locally — token counts, models, sessions, projects — regardless of your plan. This dashboard reads those logs and turns them into charts and cost estimates. Works on API, Pro, and Max plans.
 
-![Agent Usage Dashboard](docs/screenshot.png)
+## Dashboard preview
+
+![Agent Usage Dashboard overview](docs/agent-usage-overview.png)
+
+The dashboard keeps Claude Token history, Codex Token analysis, and quota windows in one dark, bilingual-ready interface. The screenshot shows a local data snapshot; totals and available sections depend on the user's local logs.
 
 Available as a **web app** (`python cli.py dashboard`) and as a [**VS Code extension**](https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn).
 
@@ -162,6 +166,17 @@ Claude Code writes one JSONL file per session to `~/.claude/projects/`. Each lin
 When Codex session JSONL files are available under `~/.codex/sessions/`, Agent Usage reads token-count events into its independent database. The Codex section reports daily tokens and model/project/session breakdowns, plus an average-hourly view. Project names are compact labels derived from the session working directory (`cwd`); the full path is not exposed in the dashboard or exported data. Existing events are re-checked on the next scan so the project label can be backfilled after an upgrade.
 
 Codex usage can also show an estimated **credit** total using the OpenAI Codex token-based rate card. This is credits, not USD and not a statement of your included subscription balance. Models without a known rate remain unpriced; the rate card can differ for legacy Enterprise workspaces.
+
+The dashboard currently applies these credits-per-1M-token rates:
+
+| Model | Input | Cached input | Output |
+|---|---:|---:|---:|
+| gpt-5.5 | 125 | 12.50 | 750 |
+| gpt-5.4 | 62.5 | 6.25 | 375 |
+| gpt-5.6-sol | 125 | 12.50 | 750 |
+| gpt-5.6-terra | 62.5 | 6.25 | 375 |
+
+These are Codex **credits**, not OpenAI API USD prices. The reference rate card is [OpenAI's Codex rate card](https://help.openai.com/en/articles/20001106-codex-rate-card); a small set of legacy Enterprise workspaces may use different rates.
 
 The Codex section can be grouped by day, model, project, and session because those fields are present in local Codex session JSONL. Claude-only cache-read/cache-creation breakdowns, Claude subagent metadata, and a Codex USD cost table are not inferred when the source does not provide equivalent fields; the dashboard labels Codex credits separately instead. If a source does not expose a Claude-equivalent field, the dashboard intentionally reports that limitation rather than guessing.
 
