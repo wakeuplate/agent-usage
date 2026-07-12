@@ -254,6 +254,22 @@ def get_dashboard_data(db_path=DB_PATH):
         "turns": r["turns"] or 0,
     } for r in codex_daily_rows]
 
+    codex_hourly_rows = conn.execute("""
+        SELECT substr(timestamp, 1, 10) AS day,
+               CAST(substr(timestamp, 12, 2) AS INTEGER) AS hour,
+               COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               SUM(total_tokens) AS total,
+               COUNT(*) AS turns
+        FROM codex_turns
+        WHERE timestamp IS NOT NULL AND length(timestamp) >= 13
+        GROUP BY day, hour, COALESCE(NULLIF(model, ''), 'unknown')
+        ORDER BY day, hour, model
+    """).fetchall()
+    codex_hourly_by_model = [{
+        "day": r["day"], "hour": r["hour"] or 0, "model": r["model"],
+        "total": r["total"] or 0, "turns": r["turns"] or 0,
+    } for r in codex_hourly_rows]
+
     codex_session_rows = conn.execute("""
         SELECT session_id, MIN(timestamp) AS first_timestamp,
                MAX(timestamp) AS last_timestamp,
@@ -332,6 +348,7 @@ def get_dashboard_data(db_path=DB_PATH):
         "top_dispatches":  top_dispatches,
         "codex_models":    [r["model"] for r in codex_model_rows],
         "codex_daily_by_model": codex_daily_by_model,
+        "codex_hourly_by_model": codex_hourly_by_model,
         "codex_sessions_all": codex_sessions_all,
         "quota_snapshots": quota_snapshots,
         "ingestion_status": ingestion_status,
@@ -542,6 +559,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .agent-summary .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
   .agent-summary .value { color: var(--text); font-size: 18px; font-weight: 650; margin-top: 5px; }
   .agent-summary .sub { color: var(--muted); font-size: 10px; margin-top: 3px; }
+  .insight-container { padding-top: 0; padding-bottom: 0; }
+  .insight-card { background: linear-gradient(135deg, rgba(217,119,87,0.10), rgba(72,160,199,0.06)); border: 1px solid rgba(217,119,87,0.38); border-radius: 8px; padding: 18px 20px; margin-bottom: 24px; scroll-margin-top: calc(var(--jump-h) + 14px); }
+  .insight-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .insight-mark { color: var(--accent); font-size: 18px; line-height: 1; }
+  .insight-heading h2 { color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .04em; }
+  .insight-heading p { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .insight-item { background: rgba(22,22,23,0.38); border: 1px solid rgba(255,255,255,0.07); border-radius: 6px; padding: 11px 12px; min-height: 72px; }
+  .insight-item .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .insight-item .value { color: var(--text); font-size: 15px; line-height: 1.35; margin-top: 5px; }
+  .insight-item .detail { color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 3px; }
   .quota-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .quota-chart-panel { min-width: 0; }
   .quota-chart-panel h3 { color: var(--text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
@@ -585,6 +613,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<div class="container insight-container">
+  <div class="insight-card" id="sec-insights" data-card="insights">
+    <div class="insight-heading"><span class="insight-mark">✦</span><div><h2>用量摘要</h2><p id="insight-range">依目前篩選條件計算</p></div></div>
+    <div class="insight-grid" id="insight-grid"></div>
+  </div>
+</div>
+
 <nav id="jump-bar" aria-label="Jump to section">
   <button class="jump-link" data-target="stats-row">Overview</button>
   <div class="jump-menu">
@@ -600,6 +635,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button class="jump-link" data-target="sec-subagents">Subagents</button>
       <button class="jump-link" data-target="sec-agent-usage">Agent Usage</button>
       <button class="jump-link" data-target="sec-codex-tokens">Codex Tokens</button>
+      <button class="jump-link" data-target="sec-insights">用量摘要</button>
     </div>
   </div>
   <div class="jump-menu jump-menu-end">
@@ -642,6 +678,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
     <div class="agent-kpi-grid" id="codex-kpis"></div>
     <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-hourly" data-card="codex-hourly-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex · 平均每小時 Token 分布</h2>
+    <div class="chart-wrap"><canvas id="chart-codex-hourly"></canvas></div>
+    <div class="table-foot" id="codex-hourly-foot"></div>
   </div>
   <div class="chart-card wide" id="sec-codex-models" data-card="codex-model-chart">
     <h2><span class="card-caret">&#9656;</span>Codex · By Model</h2>
@@ -1423,6 +1464,7 @@ function applyFilter() {
 
   renderStats(totals);
   renderAgentUsage(start, end);
+  renderUsageInsights(filteredDaily, filteredSessions, byProject, start, end);
   renderDailyChart(daily);
   renderHourlyChart(hourlyAgg);
   renderModelChart(byModel);
@@ -1483,6 +1525,10 @@ function renderAgentUsage(start, end) {
   });
   renderCodexModelChart(codexRows);
   renderCodexProjectChart(codexRows);
+  const codexHourlyRows = (rawData.codex_hourly_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  renderCodexHourlyChart(codexHourlyRows);
   const codexSessions = (rawData.codex_sessions_all || []).filter(r =>
     selectedModels.has(r.model) && (!start || r.last_date >= start) && (!end || r.last_date <= end)
   );
@@ -1570,6 +1616,78 @@ function renderCodexModelChart(rows) {
         return ` ${model}: ${fmt(item.raw)} Token · ${fmt(totals[model].turns)} 回合${credits == null ? '' : ` · ${credits.toFixed(2)} credits`}`;
       } } },
     } }
+  });
+}
+
+function renderUsageInsights(claudeDaily, claudeSessions, claudeProjects, start, end) {
+  const codexRows = (rawData.codex_daily_by_model || []).filter(r =>
+    selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
+  );
+  const claudeTotal = claudeDaily.reduce((sum, r) => sum + r.input + r.output + r.cache_read + r.cache_creation, 0);
+  const codexTotal = codexRows.reduce((sum, r) => sum + r.total, 0);
+  const total = claudeTotal + codexTotal;
+  const codexShare = total ? Math.round(codexTotal / total * 100) : 0;
+  const dayTotals = {};
+  for (const row of claudeDaily) dayTotals[row.day] = (dayTotals[row.day] || 0) + row.input + row.output + row.cache_read + row.cache_creation;
+  for (const row of codexRows) dayTotals[row.day] = (dayTotals[row.day] || 0) + row.total;
+  const peakDay = Object.entries(dayTotals).sort((a, b) => b[1] - a[1])[0];
+  const topClaudeProject = [...claudeProjects].sort((a, b) => (b.input + b.output) - (a.input + a.output))[0];
+  const projectTotals = {};
+  for (const row of codexRows) {
+    const name = row.project || '未分類專案';
+    projectTotals[name] = (projectTotals[name] || 0) + row.total;
+  }
+  const topCodexProject = Object.entries(projectTotals).sort((a, b) => b[1] - a[1])[0];
+  const latestQuota = {};
+  for (const row of (rawData.quota_snapshots || [])) {
+    if ((!start || row.captured_at.slice(0, 10) >= start) && (!end || row.captured_at.slice(0, 10) <= end) && row.available !== false && row.used_percent != null) {
+      const key = row.provider + ':' + row.window_name;
+      if (!latestQuota[key] || row.captured_at > latestQuota[key].captured_at) latestQuota[key] = row;
+    }
+  }
+  const quotaPeak = Object.values(latestQuota).sort((a, b) => b.used_percent - a.used_percent)[0];
+  const cards = [
+    ['總用量', fmt(total) + ' Token', `Claude ${fmt(claudeTotal)} · Codex ${fmt(codexTotal)}`],
+    ['Codex 佔比', codexShare + '%', total ? '其餘為 Claude' : '目前篩選範圍沒有資料'],
+    ['最高使用日', peakDay ? peakDay[0] : '沒有資料', peakDay ? fmt(peakDay[1]) + ' Token' : '調整期間或模型篩選'],
+    ['Claude 主要專案', topClaudeProject ? topClaudeProject.project : '沒有資料', topClaudeProject ? fmt(topClaudeProject.input + topClaudeProject.output) + ' 輸入／輸出 Token' : ''],
+    ['Codex 主要專案', topCodexProject ? topCodexProject[0] : '沒有資料', topCodexProject ? fmt(topCodexProject[1]) + ' Token' : ''],
+    ['目前最高 quota', quotaPeak ? `${quotaPeak.provider} · ${quotaPeak.window_name}` : '沒有配額資料', quotaPeak ? Number(quotaPeak.used_percent).toFixed(1) + '% 已使用' : '需要 UsageTray 快照'],
+  ];
+  const grid = document.getElementById('insight-grid');
+  if (grid) grid.innerHTML = cards.map(([label, value, detail]) => `<div class="insight-item"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="detail">${esc(detail)}</div></div>`).join('');
+  const range = document.getElementById('insight-range');
+  if (range) range.textContent = `依目前模型與期間篩選 · ${RANGE_LABELS[selectedRange]}`;
+}
+
+function renderCodexHourlyChart(rows) {
+  if (charts.codexHourly) charts.codexHourly.destroy();
+  const byHour = {};
+  const days = new Set();
+  for (let hour = 0; hour < 24; hour++) byHour[hour] = 0;
+  for (const row of rows) {
+    const displayHour = utcHourToDisplay(row.hour, hourlyTZ);
+    byHour[displayHour] += row.total || 0;
+    if (row.day) days.add(row.day);
+  }
+  const dayCount = days.size;
+  const values = Array.from({ length: 24 }, (_, hour) => dayCount ? byHour[hour] / dayCount : 0);
+  const foot = document.getElementById('codex-hourly-foot');
+  if (!dayCount) {
+    if (foot) foot.textContent = '沒有 Codex 小時資料';
+    return;
+  }
+  if (foot) foot.textContent = `${dayCount} 天平均 · ${tzDisplayName(hourlyTZ)} · 以 Token event 時間統計`;
+  charts.codexHourly = new Chart(document.getElementById('chart-codex-hourly').getContext('2d'), {
+    type: 'bar',
+    data: { labels: values.map((_, hour) => formatHourLabel(hour)), datasets: [{
+      label: '平均 Token／小時', data: values,
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, scales: {
+      x: { ticks: { color: C.axis, maxRotation: 0 }, grid: { color: C.border } },
+      y: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: '平均 Token／小時', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} Token` } } } }
   });
 }
 
