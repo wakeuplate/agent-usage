@@ -680,7 +680,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
   </div>
   <div class="chart-card wide" id="sec-codex-hourly" data-card="codex-hourly-chart">
-    <h2><span class="card-caret">&#9656;</span>Codex · 平均每小時 Token 分布</h2>
+    <div class="chart-header">
+      <h2><span class="card-caret">&#9656;</span>Codex · 平均每小時 Token 分布</h2>
+      <div class="chart-header-right">
+        <span class="chart-day-count" id="codex-hourly-day-count"></span>
+        <div class="tz-group">
+          <button class="tz-btn" data-tz="local" onclick="setHourlyTZ('local')">Local</button>
+          <button class="tz-btn" data-tz="utc" onclick="setHourlyTZ('utc')">UTC</button>
+        </div>
+      </div>
+    </div>
     <div class="chart-wrap"><canvas id="chart-codex-hourly"></canvas></div>
     <div class="table-foot" id="codex-hourly-foot"></div>
   </div>
@@ -1514,9 +1523,9 @@ function renderAgentUsage(start, end) {
   charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
     type: 'bar',
     data: { labels: codexDays.map(r => r.day), datasets: [
-      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input },
-      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output },
-      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple },
+      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input, stack: 'tokens' },
+      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output, stack: 'tokens' },
+      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple, stack: 'tokens' },
     ]},
     options: { responsive: true, maintainAspectRatio: false, scales: {
       x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
@@ -1528,7 +1537,7 @@ function renderAgentUsage(start, end) {
   const codexHourlyRows = (rawData.codex_hourly_by_model || []).filter(r =>
     selectedModels.has(r.model) && (!start || r.day >= start) && (!end || r.day <= end)
   );
-  renderCodexHourlyChart(codexHourlyRows);
+  renderCodexHourlyChartV2(codexHourlyRows);
   const codexSessions = (rawData.codex_sessions_all || []).filter(r =>
     selectedModels.has(r.model) && (!start || r.last_date >= start) && (!end || r.last_date <= end)
   );
@@ -1658,6 +1667,49 @@ function renderUsageInsights(claudeDaily, claudeSessions, claudeProjects, start,
   if (grid) grid.innerHTML = cards.map(([label, value, detail]) => `<div class="insight-item"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="detail">${esc(detail)}</div></div>`).join('');
   const range = document.getElementById('insight-range');
   if (range) range.textContent = `依目前模型與期間篩選 · ${RANGE_LABELS[selectedRange]}`;
+}
+
+function renderCodexHourlyChartV2(rows) {
+  if (charts.codexHourly) charts.codexHourly.destroy();
+  const byHour = {};
+  const days = new Set();
+  for (let hour = 0; hour < 24; hour++) byHour[hour] = { turns: 0, total: 0 };
+  for (const row of rows) {
+    const displayHour = utcHourToDisplay(row.hour, hourlyTZ);
+    byHour[displayHour].turns += row.turns || 0;
+    byHour[displayHour].total += row.total || 0;
+    if (row.day) days.add(row.day);
+  }
+  const dayCount = days.size;
+  const hours = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    avgTurns: dayCount ? byHour[hour].turns / dayCount : 0,
+    avgTotal: dayCount ? byHour[hour].total / dayCount : 0,
+  }));
+  const dayEl = document.getElementById('codex-hourly-day-count');
+  if (dayEl) dayEl.textContent = dayCount ? `${dayCount} 天平均 · ${tzDisplayName(hourlyTZ)}` : '沒有資料';
+  const foot = document.getElementById('codex-hourly-foot');
+  if (!dayCount) {
+    if (foot) foot.textContent = '沒有 Codex 小時資料';
+    return;
+  }
+  if (foot) foot.textContent = '柱狀：平均回合 · 折線：平均 Token · 依 Token event 時間統計';
+  const ctx = document.getElementById('chart-codex-hourly').getContext('2d');
+  const lineColor = C.purple;
+  charts.codexHourly = new Chart(ctx, {
+    data: { labels: hours.map(h => formatHourLabel(h.hour)), datasets: [
+      { type: 'bar', label: '平均回合／小時', data: hours.map(h => h.avgTurns), backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input, yAxisID: 'y', order: 2 },
+      { type: 'line', label: '平均 Token／小時', data: hours.map(h => h.avgTotal), borderColor: lineColor, backgroundColor: lineColor + '26', pointBackgroundColor: lineColor, pointBorderColor: lineColor, pointRadius: 2, pointHoverRadius: 4, borderWidth: 2, tension: 0.3, fill: false, yAxisID: 'y1', order: 1 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: {
+      legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } },
+      tooltip: { callbacks: { label: item => item.datasetIndex === 0 ? ` 平均回合：${item.parsed.y.toFixed(2)}` : ` 平均 Token：${fmt(item.parsed.y)}` } },
+    }, scales: {
+      x: { ticks: { color: C.axis, maxRotation: 0, autoSkip: false, font: { size: 10 } }, grid: { color: C.border } },
+      y: { position: 'left', beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) }, grid: { color: C.border }, title: { display: true, text: '平均回合／小時', color: C.axis, font: { size: 11 } } },
+      y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false }, title: { display: true, text: '平均 Token／小時', color: C.axis, font: { size: 11 } } },
+    } }
+  });
 }
 
 function renderCodexHourlyChart(rows) {
@@ -1884,6 +1936,7 @@ function renderHourlyChart(agg) {
   const labels = agg.hours.map(h => formatHourLabel(h.hour));
   const turns  = agg.hours.map(h => h.avgTurns);
   const output = agg.hours.map(h => h.avgOutput);
+  const hourlyLineColor = C.purple;
   const barColors      = agg.hours.map(h => h.peak ? 'rgba(199,78,57,0.9)' : TOKEN_COLORS.input);
   const barHoverColors = agg.hours.map(h => h.peak ? 'rgba(199,78,57,1)'   : TOKEN_HOVER.input);
 
@@ -1907,15 +1960,15 @@ function renderHourlyChart(agg) {
           label: '平均輸出 Token／小時',
           hidden: hiddenSeries.hourly.has('平均輸出 Token／小時'),
           data: output,
-          borderColor: TOKEN_COLORS.output,
-          backgroundColor: 'rgba(217,119,87,0.15)',
+          borderColor: hourlyLineColor,
+          backgroundColor: 'rgba(155,126,199,0.15)',
           borderWidth: 2,
           pointRadius: 2,
           pointHoverRadius: 4,
-          pointHoverBackgroundColor: TOKEN_HOVER.output,
+          pointHoverBackgroundColor: hourlyLineColor,
           pointStyle: 'circle',
-          pointBackgroundColor: TOKEN_COLORS.output,
-          pointBorderColor: TOKEN_COLORS.output,
+          pointBackgroundColor: hourlyLineColor,
+          pointBorderColor: hourlyLineColor,
           tension: 0.3,
           yAxisID: 'y1',
           order: 1,
@@ -1938,7 +1991,7 @@ function renderHourlyChart(agg) {
               return h.peak ? base + ' · Peak — Anthropic US hours' : base;
             },
             label: (item) => {
-              if (item.dataset.label && item.dataset.label.indexOf('turns') !== -1) {
+              if (item.datasetIndex === 0) {
                 return ' 平均回合：' + item.parsed.y.toFixed(2);
               }
               return ' 平均輸出：' + fmt(item.parsed.y);
