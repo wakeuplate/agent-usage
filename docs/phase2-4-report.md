@@ -7,6 +7,7 @@
 - Agent Usage 使用獨立 SQLite：Windows 預設 `%LOCALAPPDATA%\\AgentUsage\\usage.db`，可用 `AGENT_USAGE_DB` 覆寫。
 - 保留 upstream Claude tables；新增 `codex_turns`、`quota_snapshots`、`ingestion_files` 與 `agent_schema_meta`。
 - Codex adapter 讀取 `payload.info.last_token_usage`，處理 session meta、thread model、response-item model 與 unknown event。
+- 實機驗收發現 Codex 真實事件外層是 `event_msg`、內層才是 `payload.type`；adapter 已支援並回補解析，現有本機資料已讀到 416 筆 Codex token events。
 - Codex／UsageTray JSONL 支援 offset 增量、partial line、truncate／rotation 的 size＋fingerprint 防禦、重跑去重與原始檔刪除後保留 DB 歷史。
 - Dashboard data 增加 Codex daily/session data、quota snapshots 與 ingestion status。
 - 新增 `/api/token-data`、`/api/quota-data`、`/api/status`，支援 provider、model、日期範圍查詢。

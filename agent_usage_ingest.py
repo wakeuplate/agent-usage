@@ -18,6 +18,9 @@ from codex_adapter import parse_codex_jsonl_file
 from quota_adapter import default_history_path, read_snapshot_lines
 
 
+CODEX_ADAPTER_VERSION = "2"
+
+
 def _start_offset(conn: sqlite3.Connection, kind: str, path: Path) -> tuple[int, str]:
     state = get_ingestion_state(conn, kind, path)
     current_size = path.stat().st_size
@@ -34,6 +37,19 @@ def ingest_codex_directory(
     sessions_dir: Path,
     verbose: bool = False,
 ) -> dict[str, int]:
+    version_row = conn.execute(
+        "SELECT value FROM agent_schema_meta WHERE key = 'codex_adapter_version'"
+    ).fetchone()
+    if version_row is None or version_row[0] != CODEX_ADAPTER_VERSION:
+        # A previous build may have marked files processed before it understood
+        # the real event_msg/payload.type shape. Reset only Codex offsets; never
+        # delete parsed turns or any Claude/quota history.
+        conn.execute("DELETE FROM ingestion_files WHERE source_kind = 'codex'")
+        conn.execute(
+            "INSERT OR REPLACE INTO agent_schema_meta(key, value) VALUES('codex_adapter_version', ?)",
+            (CODEX_ADAPTER_VERSION,),
+        )
+        conn.commit()
     files = sorted(Path(p) for p in glob.glob(str(sessions_dir / "**" / "*.jsonl"), recursive=True))
     inserted = 0
     updated = 0

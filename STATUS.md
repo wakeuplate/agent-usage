@@ -14,6 +14,7 @@ Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 - Recorded the upstream test baseline and the UsageTray safety findings in `docs/phase1-safety-report.md`.
 - Added independent Codex/quota tables, incremental adapters, API payloads, and dashboard sections for Phase 2–4.
 - Recorded the Phase 2–4 implementation and test evidence in `docs/phase2-4-report.md`.
+- Fixed the real Codex `event_msg` wrapper shape and backfilled 416 Codex token events into the local Agent Usage database.
 
 ## In progress
 

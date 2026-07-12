@@ -39,6 +39,20 @@ class TestCodexAdapter(unittest.TestCase):
             self.assertEqual(len(parsed["turns"]), 1)
             self.assertLess(parsed["final_offset"], path.stat().st_size)
 
+    def test_real_event_msg_wrapper_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rollout.jsonl"
+            records = [
+                {"type": "session_meta", "payload": {"id": "real-shape-session", "session_id": "real-shape-session"}},
+                {"type": "event_msg", "payload": {"type": "thread_settings_applied", "thread_settings": {"model": "gpt-5"}}},
+                {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 3, "cached_input_tokens": 1, "output_tokens": 2, "reasoning_output_tokens": 1, "total_tokens": 5}}}},
+            ]
+            path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+            parsed = parse_codex_jsonl_file(path)
+            self.assertEqual(len(parsed["turns"]), 1)
+            self.assertEqual(parsed["turns"][0]["session_id"], "real-shape-session")
+            self.assertEqual(parsed["turns"][0]["model"], "gpt-5")
+
 
 class TestAgentIngestion(unittest.TestCase):
     def setUp(self):

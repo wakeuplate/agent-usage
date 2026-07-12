@@ -87,11 +87,16 @@ def parse_codex_jsonl_file(path: Path, start_offset: int = 0) -> dict[str, Any]:
                 diagnostics["unknown_events"] += 1
                 continue
 
-            rtype = record.get("type")
+            payload = record.get("payload")
+            payload_type = payload.get("type") if isinstance(payload, dict) else None
+            rtype = payload_type or record.get("type")
             if rtype == "session_meta":
                 current_session = _session_id(record, fallback_session)
                 continue
             if rtype == "thread_settings_applied":
+                current_model = _model_from_record(record) or current_model
+                continue
+            if rtype == "turn_context":
                 current_model = _model_from_record(record) or current_model
                 continue
             if rtype == "response_item":
