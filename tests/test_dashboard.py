@@ -246,9 +246,9 @@ class TestNonBillableModelFallback(unittest.TestCase):
     must fall back to ALL models so the dashboard isn't blank."""
 
     def test_readurlmodels_fallback_in_html_template(self):
-        # The fallback logic is JS; we assert the source contains the guard so
-        # a future refactor doesn't silently remove it.
-        self.assertIn("billable.length ? billable : allModels", HTML_TEMPLATE)
+        # Agent Usage combines providers, so the default model selection must
+        # include both Claude and Codex models.
+        self.assertIn("return new Set(allModels);", HTML_TEMPLATE)
 
 
 class TestDashboardHTTP(unittest.TestCase):
@@ -434,6 +434,12 @@ class TestHTMLTemplate(unittest.TestCase):
         self.assertIn('id="chart-hourly"', HTML_TEMPLATE)
         self.assertIn('data-tz="local"', HTML_TEMPLATE)
         self.assertIn('data-tz="utc"', HTML_TEMPLATE)
+
+    def test_quota_trends_are_split_by_window(self):
+        self.assertIn('id="chart-quota-five-hour"', HTML_TEMPLATE)
+        self.assertIn('id="chart-quota-weekly"', HTML_TEMPLATE)
+        self.assertIn("renderQuotaWindowChart('five_hour'", HTML_TEMPLATE)
+        self.assertIn("renderQuotaWindowChart('weekly'", HTML_TEMPLATE)
 
     def test_hourly_peak_hour_constants(self):
         """Peak-hour set covers UTC 12–17 (Mon–Fri 05:00–11:00 PT)."""

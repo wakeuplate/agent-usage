@@ -540,8 +540,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; }
   .agent-kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
   .agent-empty { color: var(--muted); padding: 12px 0; }
+  .quota-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .quota-chart-panel { min-width: 0; }
+  .quota-chart-panel h3 { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
 
-  @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } }
+  @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } .quota-chart-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -622,8 +625,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <div class="chart-card wide" id="sec-agent-usage" data-card="agent-usage">
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span>Agent Usage</h2><div class="chart-header-right"><button class="export-btn" onclick="exportQuotaCSV()" title="Export filtered quota snapshots">&#x2913; CSV</button></div></div>
     <div class="agent-kpi-grid" id="agent-kpis"></div>
-    <div class="chart-wrap"><canvas id="chart-quota"></canvas></div>
-    <div class="chart-day-count" id="quota-meta"></div>
+    <div class="quota-chart-grid">
+      <div class="quota-chart-panel">
+        <h3>5-hour quota trend</h3>
+        <div class="chart-wrap"><canvas id="chart-quota-five-hour"></canvas></div>
+        <div class="chart-day-count" id="quota-five-hour-meta"></div>
+      </div>
+      <div class="quota-chart-panel">
+        <h3>Weekly quota trend</h3>
+        <div class="chart-wrap"><canvas id="chart-quota-weekly"></canvas></div>
+        <div class="chart-day-count" id="quota-weekly-meta"></div>
+      </div>
+    </div>
   </div>
   <div class="chart-card wide" id="sec-codex-tokens" data-card="codex-tokens">
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
@@ -1118,20 +1131,17 @@ function shortModelName(m) {
 function readURLModels(allModels) {
   const param = new URLSearchParams(window.location.search).get('models');
   if (!param) {
-    const billable = allModels.filter(m => isBillable(m));
-    // Fallback: if the user only has non-billable / unknown models (e.g. all
-    // local-LLM runs), default to all models so the dashboard isn't blank.
-    return new Set(billable.length ? billable : allModels);
+    // Agent Usage combines Claude and Codex. Keep both providers visible by
+    // default; provider-specific charts still read their own data series.
+    return new Set(allModels);
   }
   const fromURL = new Set(param.split(',').map(s => s.trim()).filter(Boolean));
   return new Set(allModels.filter(m => fromURL.has(m)));
 }
 
 function isDefaultModelSelection(allModels) {
-  const billable = allModels.filter(m => isBillable(m));
-  const expected = billable.length ? billable : allModels;
-  if (selectedModels.size !== expected.length) return false;
-  return expected.every(m => selectedModels.has(m));
+  if (selectedModels.size !== allModels.length) return false;
+  return allModels.every(m => selectedModels.has(m));
 }
 
 function buildFilterUI(allModels) {
@@ -1490,26 +1500,76 @@ function renderAgentUsage(start, end) {
     const reset = row.reset_at ? 'Reset ' + new Date(row.reset_at).toLocaleString() : 'No reset time';
     return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · ${esc(age)}<br>${esc(reset)}</div></div>`;
   }).join('') : '<div class="agent-empty">No quota snapshots available. Install or run UsageTray to provide sanitized history.</div>';
-  const quotaLabels = [...new Set(quotaRows.map(r => r.captured_at))].sort();
-  const quotaKeys = [...new Set(quotaRows.map(r => r.provider + ':' + r.window_name))].sort();
+  renderQuotaWindowChart('five_hour', 'chart-quota-five-hour', 'quota-five-hour-meta', quotaRows);
+  renderQuotaWindowChart('weekly', 'chart-quota-weekly', 'quota-weekly-meta', quotaRows);
+}
+
+function quotaBucketSize(rows) {
+  const times = rows.map(r => Date.parse(r.captured_at)).filter(Number.isFinite);
+  if (times.length < 2) return 5 * 60 * 1000;
+  const span = Math.max(...times) - Math.min(...times);
+  const fiveMinutes = 5 * 60 * 1000;
+  // Keep each chart readable while retaining enough detail for a trend. The
+  // source snapshots remain untouched and are still available through CSV.
+  return Math.max(fiveMinutes, Math.ceil(span / 96 / fiveMinutes) * fiveMinutes);
+}
+
+function quotaLabel(iso, span) {
+  const d = new Date(iso);
+  if (span > 2 * 24 * 60 * 60 * 1000) return (d.getMonth() + 1) + '/' + d.getDate();
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
+  const rows = quotaRows.filter(r => windowKind === 'five_hour'
+    ? r.window_name === 'five_hour'
+    : r.window_name.includes('weekly'));
+  const canvas = document.getElementById(canvasId);
+  const meta = document.getElementById(metaId);
+  if (!canvas) return;
+  const chartKey = windowKind === 'five_hour' ? 'quotaFiveHour' : 'quotaWeekly';
+  if (charts[chartKey]) charts[chartKey].destroy();
+
+  if (!rows.length) {
+    if (meta) meta.textContent = 'No quota snapshots available';
+    return;
+  }
+
+  const bucketMs = quotaBucketSize(rows);
+  const times = rows.map(r => Date.parse(r.captured_at)).filter(Number.isFinite);
+  const firstBucket = Math.floor(Math.min(...times) / bucketMs) * bucketMs;
+  const lastBucket = Math.floor(Math.max(...times) / bucketMs) * bucketMs;
+  const labels = [];
+  for (let t = firstBucket; t <= lastBucket; t += bucketMs) labels.push(new Date(t).toISOString());
+  const aggregates = {};
+  for (const row of rows) {
+    if (row.available === false || row.used_percent == null) continue;
+    const time = Date.parse(row.captured_at);
+    if (!Number.isFinite(time)) continue;
+    const bucket = new Date(Math.floor(time / bucketMs) * bucketMs).toISOString();
+    const key = row.provider + ':' + row.window_name + ':' + bucket;
+    if (!aggregates[key]) aggregates[key] = { sum: 0, count: 0 };
+    aggregates[key].sum += row.used_percent;
+    aggregates[key].count += 1;
+  }
+  const keys = [...new Set(rows.map(r => r.provider + ':' + r.window_name))].sort();
   const quotaColors = [C.blue, C.accent, C.green, C.purple, C.amber, C.teal];
-  if (charts.quota) charts.quota.destroy();
-  charts.quota = new Chart(document.getElementById('chart-quota').getContext('2d'), {
+  charts[chartKey] = new Chart(canvas.getContext('2d'), {
     type: 'line',
-    data: { labels: quotaLabels, datasets: quotaKeys.map((key, i) => {
+    data: { labels: labels.map(label => quotaLabel(label, lastBucket - firstBucket)), datasets: keys.map((key, i) => {
       const [provider, window] = key.split(':');
-      const values = quotaLabels.map(label => {
-        const row = quotaRows.find(r => r.captured_at === label && r.provider === provider && r.window_name === window);
-        return row && row.available !== false ? row.used_percent : null;
+      const values = labels.map(label => {
+        const aggregate = aggregates[provider + ':' + window + ':' + label];
+        return aggregate ? aggregate.sum / aggregate.count : null;
       });
-      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', spanGaps: false, tension: 0.2 };
+      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', spanGaps: false, tension: 0.2, pointRadius: 0 };
     })},
     options: { responsive: true, maintainAspectRatio: false, scales: {
-      x: { ticks: { color: C.axis }, grid: { color: C.border } },
+      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { color: C.border } },
       y: { min: 0, max: 100, ticks: { color: C.axis, callback: value => value + '%' }, grid: { color: C.border } },
     }, plugins: { legend: { labels: { color: C.axis } } } }
   });
-  document.getElementById('quota-meta').textContent = quotaRows.length ? `${quotaRows.length} snapshot rows · gaps are left blank` : '';
+  if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps are left blank`;
 }
 
 function exportCodexCSV() {

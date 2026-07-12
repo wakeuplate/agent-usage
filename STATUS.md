@@ -15,10 +15,12 @@ Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 - Added independent Codex/quota tables, incremental adapters, API payloads, and dashboard sections for Phase 2–4.
 - Recorded the Phase 2–4 implementation and test evidence in `docs/phase2-4-report.md`.
 - Fixed the real Codex `event_msg` wrapper shape and backfilled 416 Codex token events into the local Agent Usage database.
+- Fixed the dashboard default model selection so Codex is visible alongside Claude.
+- Split the quota trend into separate five-hour and weekly charts, with bounded time buckets to keep dense UsageTray history readable.
 
 ## In progress
 
-- Phase 2–4 implementation and regression verification are complete.
+- Phase 2–4 implementation and regression verification are complete; the follow-up visual fixes pass 157 tests and a local browser smoke check.
 
 ## Next checkpoint
 
