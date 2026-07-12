@@ -1786,7 +1786,15 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
   }
   const keys = [...new Set(rows.map(r => r.provider + ':' + r.window_name))].sort();
   const quotaColors = [C.blue, C.accent, C.green, C.purple, C.amber, C.teal];
-  charts[chartKey] = new Chart(canvas.getContext('2d'), {
+  const quotaCtx = canvas.getContext('2d');
+  const quotaFills = quotaColors.map(color => {
+    const gradient = quotaCtx.createLinearGradient(0, 0, 0, canvas.height || 260);
+    gradient.addColorStop(0, color + '55');
+    gradient.addColorStop(0.72, color + '18');
+    gradient.addColorStop(1, color + '00');
+    return gradient;
+  });
+  charts[chartKey] = new Chart(quotaCtx, {
     type: 'line',
     data: { labels: labels.map(label => quotaLabel(label, lastBucket - firstBucket)), datasets: keys.map((key, i) => {
       const [provider, window] = key.split(':');
@@ -1794,7 +1802,7 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
         const aggregate = aggregates[provider + ':' + window + ':' + label];
         return aggregate ? aggregate.sum / aggregate.count : null;
       });
-      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
+      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: quotaFills[i % quotaFills.length], fill: 'origin', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
     })},
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
       x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: '當地時間', color: C.axis } },
