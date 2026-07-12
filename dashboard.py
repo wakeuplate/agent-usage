@@ -678,6 +678,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
     <div class="agent-kpi-grid" id="codex-kpis"></div>
     <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
+    <div class="table-foot" id="codex-token-foot"></div>
   </div>
   <div class="chart-card wide" id="sec-codex-hourly" data-card="codex-hourly-chart">
     <div class="chart-header">
@@ -1472,6 +1473,7 @@ function applyFilter() {
   document.getElementById('subagent-chart-title').textContent = 'Claude · 子代理 Token（按類型）— ' + RANGE_LABELS[selectedRange];
 
   renderStats(totals);
+  localizeStatsCards();
   renderAgentUsage(start, end);
   renderUsageInsights(filteredDaily, filteredSessions, byProject, start, end);
   renderDailyChart(daily);
@@ -1523,15 +1525,24 @@ function renderAgentUsage(start, end) {
   charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
     type: 'bar',
     data: { labels: codexDays.map(r => r.day), datasets: [
-      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input, stack: 'tokens' },
-      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output, stack: 'tokens' },
-      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple, stack: 'tokens' },
+      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input, pointStyle: 'rect', stack: 'tokens' },
+      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output, pointStyle: 'rect', stack: 'tokens' },
+      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple, pointStyle: 'rect', stack: 'tokens' },
     ]},
     options: { responsive: true, maintainAspectRatio: false, scales: {
       x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
       y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
-    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} Token` } } } }
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, boxWidth: 18 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} Token` } } } }
   });
+  const codexTokenFoot = document.getElementById('codex-token-foot');
+  if (codexTokenFoot) {
+    const codexInput = codexDays.reduce((sum, row) => sum + row.input, 0);
+    const codexOutput = codexDays.reduce((sum, row) => sum + row.output, 0);
+    const codexReasoning = codexDays.reduce((sum, row) => sum + row.reasoning_output, 0);
+    const codexShownTotal = codexInput + codexOutput + codexReasoning;
+    const pct = value => codexShownTotal ? (value / codexShownTotal * 100).toFixed(2) + '%' : '0%';
+    codexTokenFoot.textContent = `輸入 ${pct(codexInput)} · 輸出 ${pct(codexOutput)} · 推理輸出 ${pct(codexReasoning)}；數值很小的系列仍會保留在 tooltip 與圖例中`;
+  }
   renderCodexModelChart(codexRows);
   renderCodexProjectChart(codexRows);
   const codexHourlyRows = (rawData.codex_hourly_by_model || []).filter(r =>
@@ -1626,6 +1637,7 @@ function renderCodexModelChart(rows) {
       } } },
     } }
   });
+  if (foot) foot.textContent = '';
 }
 
 function renderUsageInsights(claudeDaily, claudeSessions, claudeProjects, start, end) {
@@ -1698,7 +1710,7 @@ function renderCodexHourlyChartV2(rows) {
   const lineColor = C.purple;
   charts.codexHourly = new Chart(ctx, {
     data: { labels: hours.map(h => formatHourLabel(h.hour)), datasets: [
-      { type: 'bar', label: '平均回合／小時', data: hours.map(h => h.avgTurns), backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input, yAxisID: 'y', order: 2 },
+      { type: 'bar', label: '平均回合／小時', data: hours.map(h => h.avgTurns), backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input, pointStyle: 'rect', yAxisID: 'y', order: 2 },
       { type: 'line', label: '平均 Token／小時', data: hours.map(h => h.avgTotal), borderColor: lineColor, backgroundColor: lineColor + '26', pointBackgroundColor: lineColor, pointBorderColor: lineColor, pointRadius: 2, pointHoverRadius: 4, borderWidth: 2, tension: 0.3, fill: false, yAxisID: 'y1', order: 1 },
     ] },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: {
@@ -1710,6 +1722,7 @@ function renderCodexHourlyChartV2(rows) {
       y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false }, title: { display: true, text: '平均 Token／小時', color: C.axis, font: { size: 11 } } },
     } }
   });
+  if (foot) foot.textContent = '';
 }
 
 function renderCodexHourlyChart(rows) {
@@ -1770,6 +1783,7 @@ function renderCodexProjectChart(rows) {
       y: { ticks: { color: C.axis }, grid: { color: C.border } },
     }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} Token · ${fmt(totals[projects[item.dataIndex]].turns)} 回合` } } } }
   });
+  if (foot) foot.textContent = '';
 }
 
 function renderCodexSessionChart(rows) {
@@ -1795,6 +1809,7 @@ function renderCodexSessionChart(rows) {
       return ` ${fmt(item.raw)} Token · ${fmt(row.turns || 0)} 次事件 · ${row.project || '未分類專案'} · ${row.model || '未知模型'}`;
     } } } } }
   });
+  if (foot) foot.textContent = '';
 }
 
 function quotaLabel(iso, span) {
@@ -2771,6 +2786,23 @@ function applyTraditionalChineseLabels() {
     const value = node.nodeValue.trim();
     if (replacements[value]) node.nodeValue = node.nodeValue.replace(value, replacements[value]);
   }
+}
+
+function localizeStatsCards() {
+  const labels = {
+    'SESSIONS': '工作階段', 'TURNS': '回合', 'INPUT TOKENS': '輸入 Token',
+    'OUTPUT TOKENS': '輸出 Token', 'SUBAGENT TOKENS': '子代理 Token',
+    'CACHE READ': '快取讀取', 'CACHE CREATION': '快取建立', 'EST. COST': '預估成本',
+  };
+  const details = {
+    'included in totals': '包含於總量', 'from prompt cache': '來自提示快取',
+    'writes to prompt cache': '寫入提示快取', 'API pricing, June 2026': 'API 價格（2026 年 6 月）',
+  };
+  document.querySelectorAll('#stats-row .label, #stats-row .sub').forEach(el => {
+    const text = el.textContent.trim();
+    if (labels[text]) el.textContent = labels[text];
+    if (details[text]) el.textContent = details[text];
+  });
 }
 loadData().then(applyTraditionalChineseLabels);
 scheduleAutoRefresh();
