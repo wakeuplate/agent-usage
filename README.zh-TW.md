@@ -1,6 +1,6 @@
 # Agent Usage Dashboard（繁體中文）
 
-[English README](README.md)
+[繁體中文](README.zh-TW.md) | [English](README.md)
 
 這是一個在本機執行、重視隱私的 Claude Code 與 Codex 用量儀表板。
 
