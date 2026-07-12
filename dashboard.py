@@ -231,6 +231,7 @@ def get_dashboard_data(db_path=DB_PATH):
     codex_daily_rows = conn.execute("""
         SELECT substr(timestamp, 1, 10) AS day,
                COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               COALESCE(NULLIF(project_name, ''), 'unknown') AS project,
                SUM(input_tokens) AS input,
                SUM(cached_input_tokens) AS cached_input,
                SUM(output_tokens) AS output,
@@ -238,12 +239,13 @@ def get_dashboard_data(db_path=DB_PATH):
                SUM(total_tokens) AS total,
                COUNT(*) AS turns
         FROM codex_turns
-        GROUP BY day, COALESCE(NULLIF(model, ''), 'unknown')
+        GROUP BY day, COALESCE(NULLIF(model, ''), 'unknown'), COALESCE(NULLIF(project_name, ''), 'unknown')
         ORDER BY day, model
     """).fetchall()
     codex_daily_by_model = [{
         "day": r["day"],
         "model": r["model"],
+        "project": r["project"],
         "input": r["input"] or 0,
         "cached_input": r["cached_input"] or 0,
         "output": r["output"] or 0,
@@ -256,6 +258,7 @@ def get_dashboard_data(db_path=DB_PATH):
         SELECT session_id, MIN(timestamp) AS first_timestamp,
                MAX(timestamp) AS last_timestamp,
                COALESCE(NULLIF(model, ''), 'unknown') AS model,
+               COALESCE(NULLIF(project_name, ''), 'unknown') AS project,
                SUM(input_tokens) AS input,
                SUM(cached_input_tokens) AS cached_input,
                SUM(output_tokens) AS output,
@@ -263,7 +266,7 @@ def get_dashboard_data(db_path=DB_PATH):
                SUM(total_tokens) AS total,
                COUNT(*) AS turns
         FROM codex_turns
-        GROUP BY session_id, COALESCE(NULLIF(model, ''), 'unknown')
+        GROUP BY session_id, COALESCE(NULLIF(model, ''), 'unknown'), COALESCE(NULLIF(project_name, ''), 'unknown')
         ORDER BY last_timestamp DESC
     """).fetchall()
     codex_sessions_all = [{
@@ -272,6 +275,7 @@ def get_dashboard_data(db_path=DB_PATH):
         "last": r["last_timestamp"] or "",
         "last_date": (r["last_timestamp"] or "")[:10],
         "model": r["model"],
+        "project": r["project"],
         "input": r["input"] or 0,
         "cached_input": r["cached_input"] or 0,
         "output": r["output"] or 0,
@@ -642,6 +646,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <h2><span class="card-caret">&#9656;</span>Codex · By Model</h2>
     <div class="chart-wrap"><canvas id="chart-codex-model"></canvas></div>
     <div class="table-foot" id="codex-model-foot"></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-projects" data-card="codex-project-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex · By Project</h2>
+    <div class="chart-wrap"><canvas id="chart-codex-project"></canvas></div>
+    <div class="table-foot" id="codex-project-foot"></div>
   </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
@@ -1433,6 +1442,7 @@ function renderAgentUsage(start, end) {
     }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} tokens` } } } }
   });
   renderCodexModelChart(codexRows);
+  renderCodexProjectChart(codexRows);
 
   const quotaRows = (rawData.quota_snapshots || []).filter(r =>
     (!start || r.captured_at.slice(0, 10) >= start) && (!end || r.captured_at.slice(0, 10) <= end)
@@ -1508,6 +1518,35 @@ function renderCodexModelChart(rows) {
       legend: { position: 'bottom', labels: { color: C.axis, boxWidth: 12, font: { size: 11 } } },
       tooltip: { callbacks: { label: item => ` ${item.label}: ${fmt(item.raw)} tokens · ${fmt(totals[item.label].turns)} turns` } },
     } }
+  });
+}
+
+function renderCodexProjectChart(rows) {
+  if (charts.codexProject) charts.codexProject.destroy();
+  const totals = {};
+  for (const row of rows) {
+    const project = row.project || 'unknown';
+    if (!totals[project]) totals[project] = { total: 0, turns: 0 };
+    totals[project].total += row.total || 0;
+    totals[project].turns += row.turns || 0;
+  }
+  const projects = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
+  const foot = document.getElementById('codex-project-foot');
+  if (!projects.length) {
+    if (foot) foot.textContent = 'No Codex project data available';
+    return;
+  }
+  if (foot) foot.textContent = `${projects.length} projects · derived from Codex session working directory`;
+  charts.codexProject = new Chart(document.getElementById('chart-codex-project').getContext('2d'), {
+    type: 'bar',
+    data: { labels: projects.map(project => project.length > 28 ? '\u2026' + project.slice(-26) : project), datasets: [{
+      label: 'Total tokens', data: projects.map(project => totals[project].total),
+      backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
+    }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
+      y: { ticks: { color: C.axis }, grid: { color: C.border } },
+    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} tokens · ${fmt(totals[projects[item.dataIndex]].turns)} turns` } } } }
   });
 }
 

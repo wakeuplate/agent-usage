@@ -18,7 +18,7 @@ from codex_adapter import parse_codex_jsonl_file
 from quota_adapter import default_history_path, read_snapshot_lines
 
 
-CODEX_ADAPTER_VERSION = "2"
+CODEX_ADAPTER_VERSION = "3"
 
 
 def _start_offset(conn: sqlite3.Connection, kind: str, path: Path) -> tuple[int, str]:
@@ -64,18 +64,26 @@ def ingest_codex_directory(
                 cursor = conn.execute(
                     """
                     INSERT OR IGNORE INTO codex_turns
-                        (source_path, event_id, session_id, timestamp, model,
+                        (source_path, event_id, session_id, project_name, timestamp, model,
                          input_tokens, cached_input_tokens, output_tokens,
                          reasoning_output_tokens, total_tokens, model_source)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        str(path), row["event_id"], row["session_id"], row["timestamp"], row["model"],
+                        str(path), row["event_id"], row["session_id"], row.get("project", "unknown"), row["timestamp"], row["model"],
                         row["input_tokens"], row["cached_input_tokens"], row["output_tokens"],
                         row["reasoning_output_tokens"], row["total_tokens"], row["model_source"],
                     ),
                 )
                 inserted += cursor.rowcount
+                if row.get("project") and row["project"] != "unknown":
+                    conn.execute(
+                        """
+                        UPDATE codex_turns SET project_name = ?
+                        WHERE source_path = ? AND event_id = ? AND (project_name IS NULL OR project_name = 'unknown')
+                        """,
+                        (row["project"], str(path), row["event_id"]),
+                    )
             current_size = path.stat().st_size
             save_ingestion_state(
                 conn,

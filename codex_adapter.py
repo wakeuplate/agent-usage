@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,17 @@ def _model_from_record(record: dict[str, Any]) -> str | None:
     return model if isinstance(model, str) and model else None
 
 
+def _project_from_cwd(cwd: Any) -> str:
+    """Return a stable, privacy-preserving project label from a working dir."""
+    if not isinstance(cwd, str) or not cwd.strip():
+        return "unknown"
+    parts = [part for part in re.split(r"[\\/]+", cwd.strip()) if part and part not in {".", ".."}]
+    if not parts:
+        return "unknown"
+    # Match Claude's compact project convention: the final two path components.
+    return "/".join(parts[-2:]) if len(parts) >= 2 else parts[-1]
+
+
 def _usage(record: dict[str, Any]) -> dict[str, Any] | None:
     payload = record.get("payload")
     if not isinstance(payload, dict):
@@ -62,6 +74,7 @@ def parse_codex_jsonl_file(path: Path, start_offset: int = 0) -> dict[str, Any]:
     turns: list[dict[str, Any]] = []
     diagnostics = {"unknown_events": 0, "malformed_lines": 0, "partial_line": False}
     current_session = fallback_session
+    current_project = "unknown"
     current_model: str | None = None
     final_offset = start_offset
     complete_lines = 0
@@ -92,6 +105,8 @@ def parse_codex_jsonl_file(path: Path, start_offset: int = 0) -> dict[str, Any]:
             rtype = payload_type or record.get("type")
             if rtype == "session_meta":
                 current_session = _session_id(record, fallback_session)
+                meta = payload if isinstance(payload, dict) else {}
+                current_project = _project_from_cwd(meta.get("cwd"))
                 continue
             if rtype == "thread_settings_applied":
                 current_model = _model_from_record(record) or current_model
@@ -121,6 +136,7 @@ def parse_codex_jsonl_file(path: Path, start_offset: int = 0) -> dict[str, Any]:
                 {
                     "event_id": event_id,
                     "session_id": current_session,
+                    "project": current_project,
                     "timestamp": record.get("timestamp") or info.get("timestamp") or "",
                     "model": model or "unknown",
                     "input_tokens": _int(usage.get("input_tokens")),

@@ -24,6 +24,7 @@ class TestCodexAdapter(unittest.TestCase):
         self.assertEqual([turn["model"] for turn in parsed["turns"]], ["gpt-5-codex", "gpt-5-mini"])
         self.assertEqual([turn["total_tokens"] for turn in parsed["turns"]], [120, 230])
         self.assertEqual([turn["session_id"] for turn in parsed["turns"]], ["synthetic-session-001"] * 2)
+        self.assertEqual([turn["project"] for turn in parsed["turns"]], ["synthetic/agent-usage"] * 2)
 
     def test_partial_tail_is_not_committed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,6 +156,7 @@ class TestDashboardAgentData(unittest.TestCase):
             data = get_dashboard_data(path)
             self.assertEqual(data["codex_models"], ["gpt-5"])
             self.assertEqual(len(data["codex_daily_by_model"]), 1)
+            self.assertEqual(data["codex_daily_by_model"][0]["project"], "unknown")
             self.assertEqual(len(data["quota_snapshots"]), 1)
             self.assertIn("ingestion_status", data)
 

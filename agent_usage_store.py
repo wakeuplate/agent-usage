@@ -37,6 +37,7 @@ def init_agent_schema(conn: sqlite3.Connection) -> None:
             source_path TEXT NOT NULL,
             event_id TEXT NOT NULL,
             session_id TEXT NOT NULL,
+            project_name TEXT NOT NULL DEFAULT 'unknown',
             timestamp TEXT,
             model TEXT,
             input_tokens INTEGER NOT NULL DEFAULT 0,
@@ -88,6 +89,10 @@ def init_agent_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_quota_snapshots_provider ON quota_snapshots(provider);
         """
     )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(codex_turns)")}
+    if "project_name" not in columns:
+        conn.execute("ALTER TABLE codex_turns ADD COLUMN project_name TEXT NOT NULL DEFAULT 'unknown'")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_codex_turns_project ON codex_turns(project_name)")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.commit()
