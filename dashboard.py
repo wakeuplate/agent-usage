@@ -402,8 +402,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
   .model-chip:hover { border-color: var(--accent); color: var(--text); background: var(--raised); }
-  .model-chip[aria-pressed="true"] { border-color: #594037; color: #F3F0ED; background: #3A2A26; box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
-  .model-chip[aria-pressed="true"]:hover { border-color: #765246; background: #46312B; }
+  .model-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: rgba(217,119,87,0.10); box-shadow: none; font-weight: 400; }
+  .model-chip[aria-pressed="true"]:hover { border-color: var(--accent); background: rgba(217,119,87,0.16); }
   .filter-btn { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
   .filter-btn:hover { border-color: var(--accent); color: var(--text); }
   /* Date range — a compact dropdown. The old segmented button row (8 buttons)
