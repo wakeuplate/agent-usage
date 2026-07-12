@@ -411,8 +411,8 @@ def cmd_dashboard(projects_dir=None, host=None, port=None, no_browser=False, sur
     # Bind and serve the port *first*, then scan in the background. A cold scan
     # over a large ~/.claude/projects backlog can take well over a minute, and
     # the VS Code extension kills the process if it doesn't answer /api/data
-    # within ~10s (see vscode-extension/src/server-manager.ts). Serving up front
-    # means the port is live immediately; the dashboard shows whatever's already
+    # before the scan completes. Serving up front means the port is live
+    # immediately; the dashboard shows whatever's already
     # in the DB and auto-refreshes as the background scan commits new data.
     #
     # Capture cmd_scan into a local so the background thread closes over the

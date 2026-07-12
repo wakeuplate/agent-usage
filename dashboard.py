@@ -2552,8 +2552,7 @@ function scheduleAutoRefresh() {
 // ── Footer meta: version, extension promo, update check ──────────────────────
 // APP_CONFIG is injected server-side (see do_GET). { version, surface }.
 const APP_CONFIG = window.APP_CONFIG || { version: '', surface: 'web' };
-const REPO_URL = 'https://github.com/phuryn/claude-usage';
-const MARKETPLACE_URL = 'https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn';
+const REPO_URL = 'https://github.com/wakeuplate/agent-usage';
 const UPDATE_CACHE_KEY = 'cu_update_check';
 const UPDATE_CACHE_TTL = 24 * 60 * 60 * 1000;  // re-check GitHub at most once a day
 
@@ -2594,7 +2593,7 @@ function checkForUpdate(current) {
     if (isNewer(cached.latest, current)) appendUpdateLink(cached.latest);
     return;
   }
-  fetch('https://api.github.com/repos/phuryn/claude-usage/releases/latest', {
+  fetch('https://api.github.com/repos/wakeuplate/agent-usage/releases/latest', {
     headers: { 'Accept': 'application/vnd.github+json' }
   })
     .then(r => r.ok ? r.json() : null)
@@ -2615,13 +2614,8 @@ function initFooterMeta() {
   if (v) {
     parts.push('Version <a href="' + REPO_URL + '/releases/tag/v' + esc(v) + '" target="_blank" rel="noopener">v' + esc(v) + '</a>');
   }
-  // The web build promotes the extension; the embedded build is already in it.
-  if (APP_CONFIG.surface !== 'vscode') {
-    parts.push('<a href="' + MARKETPLACE_URL + '" target="_blank" rel="noopener">Get the VS Code extension</a>');
-  }
   el.innerHTML = parts.join('&nbsp;&middot;&nbsp;');
-  // VS Code auto-updates the extension, so only the web build checks for updates.
-  if (v && APP_CONFIG.surface !== 'vscode') checkForUpdate(v);
+  if (v) checkForUpdate(v);
 }
 
 // ── Section nav + collapsible cards ─────────────────────────────────────────
@@ -2815,20 +2809,11 @@ scheduleAutoRefresh();
 
 
 def find_icon_file():
-    """Locate the extension's icon.svg across both run contexts.
-
-    - Bundled in the .vsix: this file lives at ``python/dashboard.py`` and the
-      icon is a sibling-of-parent at ``../resources/icon.svg``.
-    - Standalone repo (``python cli.py dashboard``): this file is the repo-root
-      ``dashboard.py`` and the icon is at ``vscode-extension/resources/icon.svg``.
-
-    Returns the first existing path, or ``None`` so the /icon.svg route can 404
-    gracefully (the header ``<img>`` then just renders empty alt text).
-    """
+    """Locate the dashboard icon in a standalone checkout."""
     here = Path(__file__).resolve().parent
     for candidate in (
         here.parent / "resources" / "icon.svg",
-        here / "vscode-extension" / "resources" / "icon.svg",
+        here / "resources" / "icon.svg",
     ):
         if candidate.is_file():
             return candidate

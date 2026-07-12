@@ -464,12 +464,10 @@ class TestHTMLTemplate(unittest.TestCase):
         self.assertIn("function initFooterMeta(", HTML_TEMPLATE)
         self.assertIn("function checkForUpdate(", HTML_TEMPLATE)
 
-    def test_update_check_is_surface_gated(self):
-        """The GitHub update check and the extension promo are web-only: both
-        guard on surface !== 'vscode' so the embedded panel stays quiet."""
-        self.assertIn("APP_CONFIG.surface !== 'vscode'", HTML_TEMPLATE)
-        # The update check hits GitHub's public releases API, not any usage data.
-        self.assertIn("api.github.com/repos/phuryn/claude-usage/releases/latest", HTML_TEMPLATE)
+    def test_update_check_uses_public_agent_usage_releases(self):
+        """The update check uses only public release metadata for this repo."""
+        self.assertIn("api.github.com/repos/wakeuplate/agent-usage/releases/latest", HTML_TEMPLATE)
+        self.assertNotIn("Get the VS Code extension", HTML_TEMPLATE)
 
 
 class TestPricingParity(unittest.TestCase):

@@ -26,7 +26,7 @@ Claude Code writes detailed usage logs locally — token counts, models, session
 
 The dashboard keeps Claude Token history, Codex Token analysis, and quota windows in one dark, bilingual-ready interface. The screenshot shows a local data snapshot; totals and available sections depend on the user's local logs.
 
-Available as a **web app** (`python cli.py dashboard`) and as a [**VS Code extension**](https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn).
+Available as a **web app** (`python cli.py dashboard`).
 
 **Upstream:** [phuryn/claude-usage](https://github.com/phuryn/claude-usage)<br>
 **Traditional Chinese terminology:** [joshhu/claude-usage](https://github.com/joshhu/claude-usage)
@@ -45,7 +45,6 @@ Works on **API, Pro, and Max plans** — Claude Code writes local usage logs reg
 
 Captures usage from:
 - **Claude Code CLI** (`claude` command in terminal)
-- **VS Code extension** (Claude Code sidebar)
 - **Dispatched Code sessions** (sessions routed through Claude Code)
 
 **Not captured:**
@@ -202,23 +201,6 @@ Costs are calculated using **Anthropic API pricing as of June 2026** ([claude.co
 
 ---
 
-## VS Code extension
-
-If you'd rather see the dashboard inside your editor, the same UI is available as a VS Code extension. Same data, same charts, embedded as an activity-bar sidebar.
-
-[**Install from the VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn)
-
-[**See in Open VSX Registry →**](https://open-vsx.org/extension/PawelHuryn/claude-usage-phuryn)
-
-![VS Code extension — daily usage](docs/usage1.png)
-![VS Code extension — hourly + projects](docs/usage2.png)
-
-The Python sources are bundled inside the `.vsix`, so the only end-user requirement is **Python 3.8+ on your `PATH`**. After install, click the gauge icon in the activity bar — the server spawns automatically and the dashboard renders in the sidebar.
-
-See [vscode-extension/README.md](vscode-extension/README.md) for settings, commands, discovery order, and local-install instructions.
-
----
-
 ## Files
 
 | File | Purpose |
@@ -227,6 +209,5 @@ See [vscode-extension/README.md](vscode-extension/README.md) for settings, comma
 | `dashboard.py` | HTTP server + single-page HTML/JS dashboard |
 | `cli.py` | `scan`, `today`, `stats`, `dashboard` commands |
 | `Formula/claude-usage.rb` | Homebrew formula — install with `brew tap phuryn/claude-usage` then `brew install phuryn/claude-usage/claude-usage` |
-| `vscode-extension/` | VS Code extension — embeds the dashboard inside VS Code |
 | `Dockerfile` | Container image definition |
 | `scripts/run-docker.sh` | Build and run the dashboard in Docker with a read-only `~/.claude` mount |
