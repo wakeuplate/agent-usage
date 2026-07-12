@@ -694,13 +694,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="section-title"><span class="card-caret">&#9656;</span>Claude · Cost by Model</div>
     <table>
       <thead><tr>
-        <th>Model</th>
-        <th class="sortable" onclick="setModelSort('turns')">Turns <span class="sort-icon" id="msort-turns"></span></th>
-        <th class="sortable" onclick="setModelSort('input')">Input <span class="sort-icon" id="msort-input"></span></th>
-        <th class="sortable" onclick="setModelSort('output')">Output <span class="sort-icon" id="msort-output"></span></th>
-        <th class="sortable" onclick="setModelSort('cache_read')">Cache Read <span class="sort-icon" id="msort-cache_read"></span></th>
-        <th class="sortable" onclick="setModelSort('cache_creation')">Cache Creation <span class="sort-icon" id="msort-cache_creation"></span></th>
-        <th class="sortable" onclick="setModelSort('cost')">Est. Cost <span class="sort-icon" id="msort-cost"></span></th>
+        <th>模型</th>
+        <th class="sortable" onclick="setModelSort('turns')">回合 <span class="sort-icon" id="msort-turns"></span></th>
+        <th class="sortable" onclick="setModelSort('input')">輸入 <span class="sort-icon" id="msort-input"></span></th>
+        <th class="sortable" onclick="setModelSort('output')">輸出 <span class="sort-icon" id="msort-output"></span></th>
+        <th class="sortable" onclick="setModelSort('cache_read')">快取讀取 <span class="sort-icon" id="msort-cache_read"></span></th>
+        <th class="sortable" onclick="setModelSort('cache_creation')">快取建立 <span class="sort-icon" id="msort-cache_creation"></span></th>
+        <th class="sortable" onclick="setModelSort('cost')">預估成本 <span class="sort-icon" id="msort-cost"></span></th>
       </tr></thead>
       <tbody id="model-cost-body"></tbody>
     </table>
@@ -1417,9 +1417,9 @@ function applyFilter() {
   );
 
   // Update daily chart title
-  document.getElementById('daily-chart-title').textContent = 'Claude · Daily Token Usage \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('hourly-chart-title').textContent = 'Claude · Average Hourly Distribution \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('subagent-chart-title').textContent = 'Claude · Subagent Tokens by Type \u2014 ' + RANGE_LABELS[selectedRange];
+  document.getElementById('daily-chart-title').textContent = 'Claude · 每日 Token 用量 — ' + RANGE_LABELS[selectedRange];
+  document.getElementById('hourly-chart-title').textContent = 'Claude · 平均每小時分布 — ' + RANGE_LABELS[selectedRange];
+  document.getElementById('subagent-chart-title').textContent = 'Claude · 子代理 Token（按類型）— ' + RANGE_LABELS[selectedRange];
 
   renderStats(totals);
   renderAgentUsage(start, end);
@@ -1462,24 +1462,24 @@ function renderAgentUsage(start, end) {
   const pricedCodexRows = codexRows.filter(row => calcCodexCredits(row.model, row.input, row.cached_input, row.output) != null).length;
   const codexKpis = document.getElementById('codex-kpis');
   codexKpis.innerHTML = [
-    ['Total tokens', fmt(codexTotal), RANGE_LABELS[selectedRange]],
-    ['Input', fmt(codexDays.reduce((s, r) => s + r.input, 0)), 'including cached input separately'],
-    ['Output', fmt(codexDays.reduce((s, r) => s + r.output, 0)), 'generated tokens'],
-    ['Turns', fmt(codexDays.reduce((s, r) => s + r.turns, 0)), 'Codex token events'],
-    ['Estimated credits', codexCredits.toFixed(2), pricedCodexRows ? `${pricedCodexRows} priced token rows · OpenAI Codex rate card` : 'no matching rate card'],
+    ['Token 總量', fmt(codexTotal), RANGE_LABELS[selectedRange]],
+    ['輸入', fmt(codexDays.reduce((s, r) => s + r.input, 0)), '快取輸入另行計算'],
+    ['輸出', fmt(codexDays.reduce((s, r) => s + r.output, 0)), '產生的 Token'],
+    ['回合數', fmt(codexDays.reduce((s, r) => s + r.turns, 0)), 'Codex Token 事件'],
+    ['預估 credits', codexCredits.toFixed(2), pricedCodexRows ? `${pricedCodexRows} 筆套用 OpenAI Codex 價格` : '沒有相符的價格表'],
   ].map(([label, value, sub]) => `<div class="agent-kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`).join('');
   if (charts.codex) charts.codex.destroy();
   charts.codex = new Chart(document.getElementById('chart-codex').getContext('2d'), {
     type: 'bar',
     data: { labels: codexDays.map(r => r.day), datasets: [
-      { label: 'Input', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input },
-      { label: 'Output', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output },
-      { label: 'Reasoning output', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple },
+      { label: '輸入', data: codexDays.map(r => r.input), backgroundColor: TOKEN_COLORS.input },
+      { label: '輸出', data: codexDays.map(r => r.output), backgroundColor: TOKEN_COLORS.output },
+      { label: '推理輸出', data: codexDays.map(r => r.reasoning_output), backgroundColor: C.purple },
     ]},
     options: { responsive: true, maintainAspectRatio: false, scales: {
       x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
-      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
-    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} tokens` } } } }
+      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} Token` } } } }
   });
   renderCodexModelChart(codexRows);
   renderCodexProjectChart(codexRows);
@@ -1514,12 +1514,12 @@ function renderAgentUsage(start, end) {
   quotaKpis.innerHTML = latestRows.length ? latestRows.map(row => {
     const ageMs = row.captured_at ? Math.max(0, Date.now() - new Date(row.captured_at).getTime()) : Infinity;
     const stale = ageMs > 5 * 60 * 1000;
-    const value = row.available === false || row.used_percent == null ? 'Unavailable' : row.used_percent.toFixed(1) + '% used';
+    const value = row.available === false || row.used_percent == null ? '無法取得' : row.used_percent.toFixed(1) + '% 已使用';
     const age = row.captured_at ? formatQuotaMinute(row.captured_at) : 'unknown time';
-    const reset = row.reset_at ? 'Reset ' + formatQuotaMinute(row.reset_at) : 'No reset time';
+    const reset = row.reset_at ? '重置時間 ' + formatQuotaMinute(row.reset_at) : '沒有重置時間';
     const status = stale ? ' · 資料較舊' : '';
     return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · 最後更新 ${esc(age)}${esc(status)}<br>${esc(reset)}</div></div>`;
-  }).join('') : '<div class="agent-empty">No quota snapshots available. Install or run UsageTray to provide sanitized history.</div>';
+  }).join('') : '<div class="agent-empty">沒有配額快照。請安裝或執行 UsageTray 以提供已清理的歷史資料。</div>';
   renderQuotaWindowChart('five_hour', 'chart-quota-five-hour', 'quota-five-hour-meta', quotaRows);
   renderQuotaWindowChart('weekly', 'chart-quota-weekly', 'quota-weekly-meta', quotaRows);
 }
@@ -1554,7 +1554,7 @@ function renderCodexModelChart(rows) {
   const models = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
   const foot = document.getElementById('codex-model-foot');
   if (!models.length) {
-    if (foot) foot.textContent = 'No Codex model data available';
+    if (foot) foot.textContent = '沒有 Codex 模型資料';
     return;
   }
   const priced = models.filter(model => getCodexCreditRate(model));
@@ -1567,7 +1567,7 @@ function renderCodexModelChart(rows) {
       tooltip: { callbacks: { label: item => {
         const model = item.label;
         const credits = calcCodexCredits(model, totals[model].input || 0, totals[model].cached_input || 0, totals[model].output || 0);
-        return ` ${model}: ${fmt(item.raw)} tokens · ${fmt(totals[model].turns)} turns${credits == null ? '' : ` · ${credits.toFixed(2)} credits`}`;
+        return ` ${model}: ${fmt(item.raw)} Token · ${fmt(totals[model].turns)} 回合${credits == null ? '' : ` · ${credits.toFixed(2)} credits`}`;
       } } },
     } }
   });
@@ -1585,20 +1585,20 @@ function renderCodexProjectChart(rows) {
   const projects = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
   const foot = document.getElementById('codex-project-foot');
   if (!projects.length) {
-    if (foot) foot.textContent = 'No Codex project data available';
+    if (foot) foot.textContent = '沒有 Codex 專案資料';
     return;
   }
-  if (foot) foot.textContent = `${projects.length} projects · derived from Codex session working directory`;
+  if (foot) foot.textContent = `${projects.length} 個專案 · 由 Codex 工作階段目錄推導 · credits only, not USD`;
   charts.codexProject = new Chart(document.getElementById('chart-codex-project').getContext('2d'), {
     type: 'bar',
     data: { labels: projects.map(project => project.length > 28 ? '\u2026' + project.slice(-26) : project), datasets: [{
-      label: 'Total tokens', data: projects.map(project => totals[project].total),
+      label: 'Token 總量', data: projects.map(project => totals[project].total),
       backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
     }] },
     options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
-      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
       y: { ticks: { color: C.axis }, grid: { color: C.border } },
-    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} tokens · ${fmt(totals[projects[item.dataIndex]].turns)} turns` } } } }
+    }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => ` ${fmt(item.raw)} Token · ${fmt(totals[projects[item.dataIndex]].turns)} 回合` } } } }
   });
 }
 
@@ -1607,22 +1607,22 @@ function renderCodexSessionChart(rows) {
   const sessions = [...rows].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 20);
   const foot = document.getElementById('codex-session-foot');
   if (!sessions.length) {
-    if (foot) foot.textContent = 'No Codex session token data available';
+    if (foot) foot.textContent = '沒有 Codex Session Token 資料';
     return;
   }
-  if (foot) foot.textContent = `${rows.length} sessions · top 20 by total tokens`;
+  if (foot) foot.textContent = `${rows.length} 個工作階段 · 依 Token 總量顯示前 20 名`;
   charts.codexSession = new Chart(document.getElementById('chart-codex-session').getContext('2d'), {
     type: 'bar',
     data: { labels: sessions.map(s => (s.session_id || 'unknown').slice(0, 12) + '…'), datasets: [{
-      label: 'Total tokens', data: sessions.map(s => s.total || 0),
+      label: 'Token 總量', data: sessions.map(s => s.total || 0),
       backgroundColor: TOKEN_COLORS.input, hoverBackgroundColor: TOKEN_HOVER.input,
     }] },
     options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: {
-      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
+      x: { beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Token', color: C.axis } },
       y: { ticks: { color: C.axis }, grid: { color: C.border } },
     }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: item => {
       const row = sessions[item.dataIndex];
-      return ` ${fmt(item.raw)} tokens · ${fmt(row.turns || 0)} events · ${row.project || 'unknown'} · ${row.model || 'unknown'}`;
+      return ` ${fmt(item.raw)} Token · ${fmt(row.turns || 0)} 次事件 · ${row.project || '未分類專案'} · ${row.model || '未知模型'}`;
     } } } } }
   });
 }
@@ -1645,7 +1645,7 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
   if (charts[chartKey]) charts[chartKey].destroy();
 
   if (!rows.length) {
-    if (meta) meta.textContent = 'No quota snapshots available';
+    if (meta) meta.textContent = '沒有配額快照';
     return;
   }
 
@@ -1679,11 +1679,11 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
       return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
     })},
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
-      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: 'Local time', color: C.axis } },
-      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used %', color: C.axis } },
-    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '', label: item => `${item.dataset.label}: ${Number(item.raw).toFixed(1)}% used` } } } }
+      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: '當地時間', color: C.axis } },
+      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: '已使用比例', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '', label: item => `${item.dataset.label}: ${Number(item.raw).toFixed(1)}% 已使用` } } } }
   });
-  if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps remain blank`;
+  if (meta) meta.textContent = `${rows.length} 筆快照 · ${labels.length} 個繪圖點 · 缺漏區間留白`;
 }
 
 function exportCodexCSV() {
@@ -1749,8 +1749,8 @@ function aggregateHourly(rows, tzMode) {
 function renderHourlyChart(agg) {
   const dayCountEl = document.getElementById('hourly-day-count');
   dayCountEl.textContent = agg.dayCount
-    ? agg.dayCount + ' day' + (agg.dayCount === 1 ? '' : 's') + ' averaged · ' + tzDisplayName(hourlyTZ)
-    : 'No data · ' + tzDisplayName(hourlyTZ);
+    ? agg.dayCount + ' 天平均 · ' + tzDisplayName(hourlyTZ)
+    : '沒有資料 · ' + tzDisplayName(hourlyTZ);
 
   const ctx = document.getElementById('chart-hourly').getContext('2d');
   if (charts.hourly) charts.hourly.destroy();
@@ -1767,8 +1767,8 @@ function renderHourlyChart(agg) {
       datasets: [
         {
           type: 'bar',
-          label: 'Avg turns / hour',
-          hidden: hiddenSeries.hourly.has('Avg turns / hour'),
+          label: '平均回合／小時',
+          hidden: hiddenSeries.hourly.has('平均回合／小時'),
           data: turns,
           backgroundColor: barColors,
           hoverBackgroundColor: barHoverColors,
@@ -1778,8 +1778,8 @@ function renderHourlyChart(agg) {
         },
         {
           type: 'line',
-          label: 'Avg output tokens / hour',
-          hidden: hiddenSeries.hourly.has('Avg output tokens / hour'),
+          label: '平均輸出 Token／小時',
+          hidden: hiddenSeries.hourly.has('平均輸出 Token／小時'),
           data: output,
           borderColor: TOKEN_COLORS.output,
           backgroundColor: 'rgba(217,119,87,0.15)',
@@ -1813,17 +1813,17 @@ function renderHourlyChart(agg) {
             },
             label: (item) => {
               if (item.dataset.label && item.dataset.label.indexOf('turns') !== -1) {
-                return ' Avg turns: ' + item.parsed.y.toFixed(2);
+                return ' 平均回合：' + item.parsed.y.toFixed(2);
               }
-              return ' Avg output: ' + fmt(item.parsed.y);
+              return ' 平均輸出：' + fmt(item.parsed.y);
             },
           }
         },
       },
       scales: {
         x: { ticks: { color: C.axis, maxRotation: 0, autoSkip: false, font: { size: 10 } }, grid: { color: C.border } },
-        y:  { position: 'left',  beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) },     grid: { color: C.border }, title: { display: true, text: 'Avg turns / hour',         color: C.axis, font: { size: 11 } } },
-        y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false },   title: { display: true, text: 'Avg output tokens / hour', color: C.axis, font: { size: 11 } } },
+        y:  { position: 'left',  beginAtZero: true, ticks: { color: C.axis, callback: v => v.toFixed(1) },     grid: { color: C.border }, title: { display: true, text: '平均回合／小時',         color: C.axis, font: { size: 11 } } },
+        y1: { position: 'right', beginAtZero: true, ticks: { color: C.axis, callback: v => fmt(v) }, grid: { drawOnChartArea: false },   title: { display: true, text: '平均輸出 Token／小時', color: C.axis, font: { size: 11 } } },
       }
     }
   });
@@ -1837,10 +1837,10 @@ function renderDailyChart(daily) {
     data: {
       labels: daily.map(d => d.day),
       datasets: [
-        { label: 'Input',          hidden: hiddenSeries.daily.has('Input'),          data: daily.map(d => d.input),          backgroundColor: TOKEN_COLORS.input,          hoverBackgroundColor: TOKEN_HOVER.input,          stack: 'io',    yAxisID: 'y1' },
-        { label: 'Output',         hidden: hiddenSeries.daily.has('Output'),         data: daily.map(d => d.output),         backgroundColor: TOKEN_COLORS.output,         hoverBackgroundColor: TOKEN_HOVER.output,         stack: 'io',    yAxisID: 'y1' },
-        { label: 'Cache Read',     hidden: hiddenSeries.daily.has('Cache Read'),     data: daily.map(d => d.cache_read),     backgroundColor: TOKEN_COLORS.cache_read,     hoverBackgroundColor: TOKEN_HOVER.cache_read,     stack: 'cache', yAxisID: 'y' },
-        { label: 'Cache Creation', hidden: hiddenSeries.daily.has('Cache Creation'), data: daily.map(d => d.cache_creation), backgroundColor: TOKEN_COLORS.cache_creation, hoverBackgroundColor: TOKEN_HOVER.cache_creation, stack: 'cache', yAxisID: 'y' },
+        { label: '輸入',      hidden: hiddenSeries.daily.has('輸入'),      data: daily.map(d => d.input),          backgroundColor: TOKEN_COLORS.input,          hoverBackgroundColor: TOKEN_HOVER.input,          stack: 'io',    yAxisID: 'y1' },
+        { label: '輸出',      hidden: hiddenSeries.daily.has('輸出'),      data: daily.map(d => d.output),         backgroundColor: TOKEN_COLORS.output,         hoverBackgroundColor: TOKEN_HOVER.output,         stack: 'io',    yAxisID: 'y1' },
+        { label: '快取讀取',  hidden: hiddenSeries.daily.has('快取讀取'),  data: daily.map(d => d.cache_read),     backgroundColor: TOKEN_COLORS.cache_read,     hoverBackgroundColor: TOKEN_HOVER.cache_read,     stack: 'cache', yAxisID: 'y' },
+        { label: '快取建立',  hidden: hiddenSeries.daily.has('快取建立'),  data: daily.map(d => d.cache_creation), backgroundColor: TOKEN_COLORS.cache_creation, hoverBackgroundColor: TOKEN_HOVER.cache_creation, stack: 'cache', yAxisID: 'y' },
       ]
     },
     options: {
@@ -1853,8 +1853,8 @@ function renderDailyChart(daily) {
       },
       scales: {
         x:  { ticks: { color: C.axis, maxTicksLimit: RANGE_TICKS[selectedRange] }, grid: { color: C.border } },
-        y:  { position: 'left',  ticks: { color: C.green,  callback: v => fmt(v) },         grid: { color: C.border },          title: { display: true, text: 'Cache',         color: C.green } },
-        y1: { position: 'right', ticks: { color: C.blue,   callback: v => fmt(v) },         grid: { drawOnChartArea: false },    title: { display: true, text: 'Input / Output', color: C.blue } },
+        y:  { position: 'left',  ticks: { color: C.green,  callback: v => fmt(v) },         grid: { color: C.border },          title: { display: true, text: '快取',         color: C.green } },
+        y1: { position: 'right', ticks: { color: C.blue,   callback: v => fmt(v) },         grid: { drawOnChartArea: false },    title: { display: true, text: '輸入／輸出', color: C.blue } },
       }
     }
   });
