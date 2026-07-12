@@ -331,7 +331,7 @@ def get_dashboard_data(db_path=DB_PATH):
         "codex_sessions_all": codex_sessions_all,
         "quota_snapshots": quota_snapshots,
         "ingestion_status": ingestion_status,
-        "generated_at":    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at":    datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
 
 
@@ -529,7 +529,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; }
   .agent-kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
   .agent-empty { color: var(--muted); padding: 12px 0; }
-  .quota-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .agent-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .agent-summary { background: transparent; border: 1px solid var(--border); border-radius: 7px; padding: 11px 14px; }
+  .agent-summary .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .agent-summary .value { color: var(--text); font-size: 18px; font-weight: 650; margin-top: 5px; }
+  .agent-summary .sub { color: var(--muted); font-size: 10px; margin-top: 3px; }
+  .quota-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .quota-chart-panel { min-width: 0; }
   .quota-chart-panel h3 { color: var(--text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
 
@@ -603,6 +608,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <div class="stats-row" id="stats-row"></div>
   <div class="chart-card wide" id="sec-agent-usage" data-card="agent-usage">
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span>Agent Usage</h2><div class="chart-header-right"><button class="export-btn" onclick="exportQuotaCSV()" title="Export filtered quota snapshots">&#x2913; CSV</button></div></div>
+    <div class="agent-summary-grid" id="agent-summary"></div>
     <div class="agent-kpi-grid" id="agent-kpis"></div>
     <div class="quota-chart-grid">
       <div class="quota-chart-panel">
@@ -624,12 +630,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
-      <h2><span class="card-caret">&#9656;</span><span id="daily-chart-title">Daily Token Usage</span></h2>
+      <h2><span class="card-caret">&#9656;</span><span id="daily-chart-title">Claude · Daily Token Usage</span></h2>
       <div class="chart-wrap tall"><canvas id="chart-daily"></canvas></div>
     </div>
     <div class="chart-card wide" id="sec-hourly" data-card="hourly">
       <div class="chart-header">
-        <h2><span class="card-caret">&#9656;</span><span id="hourly-chart-title">Average Hourly Distribution</span></h2>
+        <h2><span class="card-caret">&#9656;</span><span id="hourly-chart-title">Claude · Average Hourly Distribution</span></h2>
         <div class="chart-header-right">
           <span class="peak-legend" title="Mon–Fri 05:00–11:00 PT — Anthropic peak-hour throttling window"><span class="peak-swatch"></span>Peak hours (PT)</span>
           <span class="chart-day-count" id="hourly-day-count"></span>
@@ -642,15 +648,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="chart-wrap"><canvas id="chart-hourly"></canvas></div>
     </div>
     <div class="chart-card" id="sec-models" data-card="model-chart">
-      <h2><span class="card-caret">&#9656;</span>By Model</h2>
+      <h2><span class="card-caret">&#9656;</span>Claude · By Model</h2>
       <div class="chart-wrap"><canvas id="chart-model"></canvas></div>
     </div>
     <div class="chart-card" id="sec-projects" data-card="project-chart">
-      <h2><span class="card-caret">&#9656;</span>Top Projects by Tokens</h2>
+      <h2><span class="card-caret">&#9656;</span>Claude · Top Projects by Tokens</h2>
       <div class="chart-wrap"><canvas id="chart-project"></canvas></div>
     </div>
     <div class="chart-card wide" id="sec-subagents" data-card="subagent-chart">
-      <h2><span class="card-caret">&#9656;</span><span id="subagent-chart-title">Subagent Tokens by Type</span></h2>
+      <h2><span class="card-caret">&#9656;</span><span id="subagent-chart-title">Claude · Subagent Tokens by Type</span></h2>
       <div class="chart-wrap"><canvas id="chart-subagent"></canvas></div>
     </div>
   </div>
@@ -1330,9 +1336,9 @@ function applyFilter() {
   );
 
   // Update daily chart title
-  document.getElementById('daily-chart-title').textContent = 'Daily Token Usage \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('hourly-chart-title').textContent = 'Average Hourly Distribution \u2014 ' + RANGE_LABELS[selectedRange];
-  document.getElementById('subagent-chart-title').textContent = 'Subagent Tokens by Type \u2014 ' + RANGE_LABELS[selectedRange];
+  document.getElementById('daily-chart-title').textContent = 'Claude · Daily Token Usage \u2014 ' + RANGE_LABELS[selectedRange];
+  document.getElementById('hourly-chart-title').textContent = 'Claude · Average Hourly Distribution \u2014 ' + RANGE_LABELS[selectedRange];
+  document.getElementById('subagent-chart-title').textContent = 'Claude · Subagent Tokens by Type \u2014 ' + RANGE_LABELS[selectedRange];
 
   renderStats(totals);
   renderAgentUsage(start, end);
@@ -1400,13 +1406,26 @@ function renderAgentUsage(start, end) {
   }
   const quotaKpis = document.getElementById('agent-kpis');
   const latestRows = Object.values(latest).sort((a, b) => (a.provider + a.window_name).localeCompare(b.provider + b.window_name));
+  const validQuotaRows = quotaRows.filter(row => row.available !== false && row.used_percent != null);
+  const peakFor = (predicate) => {
+    const values = validQuotaRows.filter(predicate).map(row => Number(row.used_percent)).filter(Number.isFinite);
+    return values.length ? Math.max(...values).toFixed(1) + '%' : '—';
+  };
+  const lastCaptured = quotaRows.reduce((latestTime, row) => row.captured_at > latestTime ? row.captured_at : latestTime, '');
+  document.getElementById('agent-summary').innerHTML = [
+    ['5-hour peak', peakFor(row => row.window_name === 'five_hour'), RANGE_LABELS[selectedRange]],
+    ['Weekly peak', peakFor(row => row.window_name.includes('weekly')), RANGE_LABELS[selectedRange]],
+    ['Quota snapshots', quotaRows.length.toLocaleString(), 'filtered rows'],
+    ['Last captured', lastCaptured ? formatQuotaMinute(lastCaptured) : '—', 'local time'],
+  ].map(([label, value, sub]) => `<div class="agent-summary"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
   quotaKpis.innerHTML = latestRows.length ? latestRows.map(row => {
     const ageMs = row.captured_at ? Math.max(0, Date.now() - new Date(row.captured_at).getTime()) : Infinity;
     const stale = ageMs > 5 * 60 * 1000;
-    const value = row.available === false || row.used_percent == null ? 'Unavailable' : row.used_percent.toFixed(1) + '% used' + (stale ? ' · stale' : '');
-    const age = row.captured_at ? new Date(row.captured_at).toLocaleString() : 'unknown time';
-    const reset = row.reset_at ? 'Reset ' + new Date(row.reset_at).toLocaleString() : 'No reset time';
-    return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · ${esc(age)}<br>${esc(reset)}</div></div>`;
+    const value = row.available === false || row.used_percent == null ? 'Unavailable' : row.used_percent.toFixed(1) + '% used';
+    const age = row.captured_at ? formatQuotaMinute(row.captured_at) : 'unknown time';
+    const reset = row.reset_at ? 'Reset ' + formatQuotaMinute(row.reset_at) : 'No reset time';
+    const status = stale ? ' · 資料較舊' : '';
+    return `<div class="agent-kpi"><div class="label">${esc(row.provider)} · ${esc(row.window_name)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(row.source || 'unknown')} · 最後更新 ${esc(age)}${esc(status)}<br>${esc(reset)}</div></div>`;
   }).join('') : '<div class="agent-empty">No quota snapshots available. Install or run UsageTray to provide sanitized history.</div>';
   renderQuotaWindowChart('five_hour', 'chart-quota-five-hour', 'quota-five-hour-meta', quotaRows);
   renderQuotaWindowChart('weekly', 'chart-quota-weekly', 'quota-weekly-meta', quotaRows);
@@ -1422,11 +1441,17 @@ function quotaBucketSize(rows) {
   return Math.max(fiveMinutes, Math.ceil(span / 96 / fiveMinutes) * fiveMinutes);
 }
 
+function formatQuotaMinute(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return 'unknown time';
+  return d.toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
 function quotaLabel(iso, span) {
   const d = new Date(iso);
-  const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-  if (span > 2 * 24 * 60 * 60 * 1000) return date;
-  return date + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const date = [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('/');
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  return span > 14 * 24 * 60 * 60 * 1000 ? date : date + ' ' + time;
 }
 
 function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
@@ -1474,9 +1499,9 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
       return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
     })},
     options: { responsive: true, maintainAspectRatio: false, scales: {
-      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { color: C.border } },
+      x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: 'Local time', color: C.axis } },
       y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used', color: C.axis } },
-    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } } } }
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '' } } } }
   });
   if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps remain blank`;
 }
