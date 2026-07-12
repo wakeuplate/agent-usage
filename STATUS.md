@@ -24,11 +24,11 @@ Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 - Added Codex project attribution from sanitized session `cwd` metadata, persisted it independently, and added a Codex · By Project token chart.
 - Added Codex estimated credits using the official token-based rate card; credits remain separate from USD and actual subscription billing.
 - Added Codex grouping by session tokens; Codex now mirrors the available Claude breakdowns by day, model, project, and session. Claude-only cache/subagent fields and Codex USD billing remain unavailable by source-data limitation.
-- Started the Traditional Chinese UI pass: date-range controls and the visible section/navigation labels now use the project’s established 繁中 terminology; chart tooltip/legend wording remains part of final localization QA.
+- Completed the main Traditional Chinese UI pass: date-range controls, chart titles, legends, axis labels, quota tooltips, Codex KPI text, and model-table headers now use the project’s established 繁中 terminology.
 
 ## Next checkpoint
 
-This goal stops after Phase 4. Built-in Claude quota collection and publication remain outside this goal. Codex project/session grouping and labelled credit estimation are included. The next checkpoint is daytime visual and real-data review, followed by the remaining chart tooltip/legend localization.
+This goal stops after Phase 4. Built-in Claude quota collection and publication remain outside this goal. Codex project/session grouping and labelled credit estimation are included. The next checkpoint is daytime visual and real-data review of the completed localization.
 
 ## Decision recorded
 
