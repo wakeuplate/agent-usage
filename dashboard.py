@@ -398,8 +398,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .model-select { flex: 1 1 420px; min-width: 0; }
   .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
-  .model-chip:hover, .model-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--selected); }
-  .model-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); background: var(--selected); }
+  .model-chip:hover { border-color: var(--accent); color: var(--text); background: var(--raised); }
+  .model-chip[aria-pressed="true"] { border-color: var(--border); color: var(--text); background: var(--selected); box-shadow: none; }
+  .model-chip[aria-pressed="true"]:hover { border-color: var(--accent); }
   .filter-btn { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
   .filter-btn:hover { border-color: var(--accent); color: var(--text); }
   /* Date range — a compact dropdown. The old segmented button row (8 buttons)
@@ -927,8 +928,8 @@ function fmtCostBig(c) { return '$' + c.toLocaleString(undefined, { minimumFract
 // C.border.
 const C = {
   text:   '#BFBFBF',
-  muted:  '#4F4F50',
-  axis:   '#6F6F70',
+  muted:  '#858589',
+  axis:   '#A6A6AA',
   border: '#2C2D2E',
   card:   '#1E1F20',
   blue:   '#48A0C7',
