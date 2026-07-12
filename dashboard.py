@@ -340,7 +340,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Claude Code Usage Dashboard</title>
+<title>Agent Usage Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>window.APP_CONFIG = __APP_CONFIG_JSON__;</script>
 <style>
@@ -349,7 +349,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --card: #1E1F20;    /* raised one step above the page */
     --border: #2C2D2E;
     --text: #BFBFBF;
-    --muted: #4F4F50;
+    --muted: #858589;
     --accent: #d97757;
     --blue: #48A0C7;
     --green: #74C991;
@@ -360,6 +360,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; }
+  button, select, input { font: inherit; }
 
   /* VS Code-style scrollbars. The dashboard renders inside a webview iframe,
      which doesn't inherit VS Code's --vscode-* theme variables, so we set the
@@ -393,25 +394,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   #filter-bar { background: var(--card); border-bottom: 1px solid var(--border); padding: 10px 24px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .filter-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); white-space: nowrap; }
   .filter-sep { width: 1px; height: 22px; background: var(--border); flex-shrink: 0; }
-  /* Model multi-select: a compact trigger in the bar that opens a grouped panel. */
-  .model-select { position: relative; flex-shrink: 0; }
-  .model-trigger { display: flex; align-items: center; gap: 8px; min-width: 170px; max-width: 320px; padding: 5px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 12px; cursor: pointer; transition: border-color 0.15s; }
-  .model-trigger:hover, .model-trigger.open { border-color: var(--accent); }
-  #model-trigger-label { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model-caret { color: var(--muted); font-size: 10px; flex-shrink: 0; transition: transform 0.15s; }
-  .model-trigger.open .model-caret { transform: rotate(180deg); }
-  .model-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 250px; max-width: 340px; max-height: 360px; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
-  .model-panel[hidden] { display: none; }
-  .model-panel-actions { display: flex; gap: 6px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
-  .model-group-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 8px 8px 4px; }
-  .model-cb-label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--muted); transition: background 0.12s, color 0.12s; user-select: none; }
-  .model-cb-label:hover { background: var(--raised); color: var(--text); }
-  .model-cb-label.checked { color: var(--text); }
-  .model-cb-label input { display: none; }
-  .model-cb-box { width: 15px; height: 15px; flex-shrink: 0; border-radius: 4px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; color: transparent; transition: background 0.12s, border-color 0.12s; }
-  .model-cb-label.checked .model-cb-box { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .model-cb-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .filter-btn { padding: 3px 10px; border-radius: 4px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
+  /* Model multi-select: visible chips keep the common choices one click away. */
+  .model-select { flex: 1 1 420px; min-width: 0; }
+  .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+  .model-chip:hover, .model-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--selected); }
+  .model-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+  .filter-btn { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
   .filter-btn:hover { border-color: var(--accent); color: var(--text); }
   /* Date range — a compact dropdown. The old segmented button row (8 buttons)
      wrapped badly in the narrow VS Code panel; a single select stays put. Styled
@@ -436,7 +425,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
      canvas. (Expanding already works — 1fr columns grow freely.) */
   .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-width: 0; }
   .chart-card.wide { grid-column: 1 / -1; }
-  .chart-card h2 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; }
+  .chart-card h2 { font-size: 13px; font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; }
   .chart-wrap { position: relative; height: 240px; }
   .chart-wrap.tall { height: 300px; }
   .chart-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
@@ -466,7 +455,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .muted { color: var(--muted); }
   .topic-cell { box-sizing: border-box; min-width: 160px; max-width: 260px; overflow-wrap: anywhere; font-size: 12px; color: var(--text); }
   .untitled { color: var(--muted); font-style: italic; }
-  .section-title { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
   .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
   .section-header .section-title { margin-bottom: 0; }
   .export-btn { background: var(--card); border: 1px solid var(--border); color: var(--muted); padding: 3px 10px; border-radius: 5px; cursor: pointer; font-size: 11px; }
@@ -542,7 +531,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .agent-empty { color: var(--muted); padding: 12px 0; }
   .quota-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .quota-chart-panel { min-width: 0; }
-  .quota-chart-panel h3 { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
+  .quota-chart-panel h3 { color: var(--text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
 
   @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } .chart-card.wide { grid-column: 1; } .quota-chart-grid { grid-template-columns: 1fr; } }
 </style>
@@ -551,7 +540,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <header>
   <div class="header-title">
     <span class="header-icon" role="img" aria-label="Claude Usage"></span>
-    <h1>Claude Code Usage</h1>
+    <h1>Agent Usage Dashboard</h1>
   </div>
   <div class="meta" id="meta">Loading...</div>
   <button id="rescan-btn" onclick="triggerRescan()" title="Scan for new usage since the last update. Adds new turns without affecting existing history.">&#x21bb; Rescan</button>
@@ -560,17 +549,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div id="filter-bar">
   <div class="filter-label">Models</div>
   <div class="model-select" id="model-select">
-    <button class="model-trigger" id="model-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleModelPanel(event)">
-      <span id="model-trigger-label">All models</span>
-      <span class="model-caret">&#9662;</span>
-    </button>
-    <div class="model-panel" id="model-panel" hidden>
-      <div class="model-panel-actions">
-        <button class="filter-btn" onclick="selectAllModels()">All</button>
-        <button class="filter-btn" onclick="clearAllModels()">None</button>
-      </div>
-      <div id="model-checkboxes"></div>
-    </div>
+    <div class="model-options" id="model-checkboxes" role="group" aria-label="Model filter"></div>
   </div>
   <div class="filter-sep"></div>
   <div class="filter-label">Range</div>
@@ -1152,108 +1131,37 @@ function buildFilterUI(allModels) {
   const other     = sorted.filter(m => !isBillable(m));
   const rowHTML = m => {
     const checked = selectedModels.has(m);
-    return `<label class="model-cb-label ${checked ? 'checked' : ''}" data-model="${esc(m)}" title="${esc(m)}">
-      <input type="checkbox" value="${esc(m)}" ${checked ? 'checked' : ''} onchange="onModelToggle(this)">
-      <span class="model-cb-box">&#10003;</span>
-      <span class="model-cb-text">${esc(m)}</span>
-    </label>`;
+    return `<button type="button" class="model-chip" data-model="${esc(m)}" aria-pressed="${checked ? 'true' : 'false'}" title="${esc(m)}" onclick="toggleModelButton(this)">${esc(shortModelName(m))}</button>`;
   };
   let html = '';
-  // Only show a group heading when both groups are present — a single-group
-  // list doesn't need a label.
-  const labelled = anthropic.length && other.length;
   if (anthropic.length) {
-    if (labelled) html += '<div class="model-group-label">Anthropic</div>';
     html += anthropic.map(rowHTML).join('');
   }
   if (other.length) {
-    if (labelled) html += '<div class="model-group-label">Other providers</div>';
     html += other.map(rowHTML).join('');
   }
   document.getElementById('model-checkboxes').innerHTML = html;
-  updateModelTriggerLabel();
+  updateModelFilterState();
 }
 
-// Collapsed trigger text, in priority order:
-//   "All models"     — everything selected
-//   "No models"      — nothing selected
-//   "All Anthropic"  — every Anthropic model (opus/sonnet/haiku/mythos/fable)
-//                      selected and no other provider; "+N" if some others too
-//   "Fable 5, Opus 4.7 +5" — otherwise, first two names + overflow count
-function updateModelTriggerLabel() {
-  const labelEl = document.getElementById('model-trigger-label');
-  if (!labelEl) return;
-  const n = selectedModels.size;
-  if (n === 0)                    { labelEl.textContent = 'No models';  return; }
-  if (n === allModelsList.length) { labelEl.textContent = 'All models'; return; }
-  const anthropic = allModelsList.filter(m => isBillable(m));
-  const others    = allModelsList.filter(m => !isBillable(m));
-  if (anthropic.length && anthropic.every(m => selectedModels.has(m))) {
-    // n < total (handled above), so when others exist at least one is unselected.
-    const otherSel = others.filter(m => selectedModels.has(m)).length;
-    labelEl.textContent = otherSel ? 'All Anthropic +' + otherSel : 'All Anthropic';
-    return;
-  }
-  const chosen = sortedModels(allModelsList).filter(m => selectedModels.has(m));
-  const shown = chosen.slice(0, 2).map(shortModelName);
-  const extra = chosen.length - shown.length;
-  labelEl.textContent = shown.join(', ') + (extra > 0 ? ' +' + extra : '');
+function updateModelFilterState() {
+  document.querySelectorAll('#model-checkboxes .model-chip').forEach(btn => {
+    btn.setAttribute('aria-pressed', selectedModels.has(btn.dataset.model) ? 'true' : 'false');
+  });
 }
 
-function toggleModelPanel(event) {
-  if (event) event.stopPropagation();
-  const panel = document.getElementById('model-panel');
-  const trigger = document.getElementById('model-trigger');
-  const open = panel.hidden;
-  panel.hidden = !open;
-  trigger.classList.toggle('open', open);
-  trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-
-function closeModelPanel() {
-  const panel = document.getElementById('model-panel');
-  if (!panel || panel.hidden) return;
-  panel.hidden = true;
-  const trigger = document.getElementById('model-trigger');
-  trigger.classList.remove('open');
-  trigger.setAttribute('aria-expanded', 'false');
-}
-
-// Close the panel on outside click or Escape. Clicks inside #model-select
-// (including the checkboxes and All/None) keep it open so multiple models can
-// be toggled in one pass.
-document.addEventListener('click', (e) => {
-  const sel = document.getElementById('model-select');
-  if (sel && !sel.contains(e.target)) closeModelPanel();
-});
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModelPanel(); });
-
-function onModelToggle(cb) {
-  const label = cb.closest('label');
-  if (cb.checked) { selectedModels.add(cb.value);    label.classList.add('checked'); }
-  else            { selectedModels.delete(cb.value); label.classList.remove('checked'); }
-  updateModelTriggerLabel();
+function toggleModelButton(button) {
+  const model = button.dataset.model;
+  if (selectedModels.has(model)) selectedModels.delete(model);
+  else selectedModels.add(model);
+  updateModelFilterState();
   updateURL();
   applyFilter();
 }
 
-function selectAllModels() {
-  document.querySelectorAll('#model-checkboxes input').forEach(cb => {
-    cb.checked = true; selectedModels.add(cb.value); cb.closest('label').classList.add('checked');
-  });
-  updateModelTriggerLabel(); updateURL(); applyFilter();
-}
-
-function clearAllModels() {
-  document.querySelectorAll('#model-checkboxes input').forEach(cb => {
-    cb.checked = false; selectedModels.delete(cb.value); cb.closest('label').classList.remove('checked');
-  });
-  updateModelTriggerLabel(); updateURL(); applyFilter();
-}
-
 // ── URL persistence ────────────────────────────────────────────────────────
 function updateURL() {
-  const allModels = Array.from(document.querySelectorAll('#model-checkboxes input')).map(cb => cb.value);
+  const allModels = allModelsList;
   const params = new URLSearchParams();
   if (selectedRange !== '30d') params.set('range', selectedRange);
   if (!isDefaultModelSelection(allModels)) params.set('models', Array.from(selectedModels).join(','));
@@ -1477,8 +1385,8 @@ function renderAgentUsage(start, end) {
     ]},
     options: { responsive: true, maintainAspectRatio: false, scales: {
       x: { stacked: true, ticks: { color: C.axis }, grid: { color: C.border } },
-      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis }, grid: { color: C.border } },
-    }, plugins: { legend: { labels: { color: C.axis } } } }
+      y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} tokens` } } } }
   });
 
   const quotaRows = (rawData.quota_snapshots || []).filter(r =>
@@ -1516,8 +1424,9 @@ function quotaBucketSize(rows) {
 
 function quotaLabel(iso, span) {
   const d = new Date(iso);
-  if (span > 2 * 24 * 60 * 60 * 1000) return (d.getMonth() + 1) + '/' + d.getDate();
-  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  if (span > 2 * 24 * 60 * 60 * 1000) return date;
+  return date + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
@@ -1562,14 +1471,14 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
         const aggregate = aggregates[provider + ':' + window + ':' + label];
         return aggregate ? aggregate.sum / aggregate.count : null;
       });
-      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', spanGaps: false, tension: 0.2, pointRadius: 0 };
+      return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
     })},
     options: { responsive: true, maintainAspectRatio: false, scales: {
       x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { color: C.border } },
-      y: { min: 0, max: 100, ticks: { color: C.axis, callback: value => value + '%' }, grid: { color: C.border } },
-    }, plugins: { legend: { labels: { color: C.axis } } } }
+      y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used', color: C.axis } },
+    }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } } } }
   });
-  if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps are left blank`;
+  if (meta) meta.textContent = `${rows.length} snapshot rows · ${labels.length} plotted points · gaps remain blank`;
 }
 
 function exportCodexCSV() {
@@ -1727,7 +1636,6 @@ function renderDailyChart(daily) {
         { label: 'Output',         hidden: hiddenSeries.daily.has('Output'),         data: daily.map(d => d.output),         backgroundColor: TOKEN_COLORS.output,         hoverBackgroundColor: TOKEN_HOVER.output,         stack: 'io',    yAxisID: 'y1' },
         { label: 'Cache Read',     hidden: hiddenSeries.daily.has('Cache Read'),     data: daily.map(d => d.cache_read),     backgroundColor: TOKEN_COLORS.cache_read,     hoverBackgroundColor: TOKEN_HOVER.cache_read,     stack: 'cache', yAxisID: 'y' },
         { label: 'Cache Creation', hidden: hiddenSeries.daily.has('Cache Creation'), data: daily.map(d => d.cache_creation), backgroundColor: TOKEN_COLORS.cache_creation, hoverBackgroundColor: TOKEN_HOVER.cache_creation, stack: 'cache', yAxisID: 'y' },
-        { type: 'line', label: 'Est. Cost', hidden: hiddenSeries.daily.has('Est. Cost'), data: daily.map(d => d.cost), borderColor: C.accent, backgroundColor: 'transparent', pointBackgroundColor: C.accent, pointRadius: 3, tension: 0.3, yAxisID: 'y2' },
       ]
     },
     options: {
@@ -1735,16 +1643,13 @@ function renderDailyChart(daily) {
       plugins: {
         legend: { onClick: legendToggle('daily'), labels: { color: C.axis, boxWidth: 12 } },
         tooltip: { callbacks: {
-          label: item => item.dataset.label === 'Est. Cost'
-            ? ` Est. Cost: ${fmtCost(item.raw)}`
-            : ` ${item.dataset.label}: ${fmt(item.raw)}`
+          label: item => ` ${item.dataset.label}: ${fmt(item.raw)}`
         }}
       },
       scales: {
         x:  { ticks: { color: C.axis, maxTicksLimit: RANGE_TICKS[selectedRange] }, grid: { color: C.border } },
         y:  { position: 'left',  ticks: { color: C.green,  callback: v => fmt(v) },         grid: { color: C.border },          title: { display: true, text: 'Cache',         color: C.green } },
         y1: { position: 'right', ticks: { color: C.blue,   callback: v => fmt(v) },         grid: { drawOnChartArea: false },    title: { display: true, text: 'Input / Output', color: C.blue } },
-        y2: { position: 'right', ticks: { color: C.accent, callback: v => '$' + v.toFixed(2) }, grid: { drawOnChartArea: false }, title: { display: true, text: 'Est. Cost', color: C.accent }, offset: true },
       }
     }
   });
