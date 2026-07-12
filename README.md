@@ -1,6 +1,6 @@
 # Agent Usage Dashboard
 
-[繁體中文版 README](README.zh-TW.md)
+[Mandarin README](README.zh-TW.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![claude-code](https://img.shields.io/badge/claude--code-black?style=flat-square)](https://claude.ai/code)
@@ -8,7 +8,7 @@
 
 **A local, privacy-first usage dashboard for Claude Code and Codex.**
 
-This project is an Agent Usage Dashboard fork of [phuryn/claude-usage](https://github.com/phuryn/claude-usage). It keeps the upstream Claude token views and adds Codex token analysis, UsageTray-compatible quota snapshots, cross-agent summaries, and Traditional Chinese UI labels.
+This project is an Agent Usage Dashboard fork of [phuryn/claude-usage](https://github.com/phuryn/claude-usage). It keeps the upstream Claude token views and adds Codex token analysis, UsageTray-compatible quota snapshots, cross-agent summaries, and Mandarin UI labels.
 
 ### What makes this different
 
@@ -24,12 +24,12 @@ Claude Code writes detailed usage logs locally — token counts, models, session
 
 ![Agent Usage Dashboard overview](docs/agent-usage-overview.png)
 
-The dashboard keeps Claude Token history, Codex Token analysis, and quota windows in one dark, bilingual-ready interface. The screenshot shows a local data snapshot; totals and available sections depend on the user's local logs.
+The dashboard keeps Claude Token history, Codex Token analysis, and quota windows in one dark, English/Mandarin-ready interface. The screenshot shows a local data snapshot; totals and available sections depend on the user's local logs.
 
 Available as a **web app** (`python cli.py dashboard`).
 
 **Upstream:** [phuryn/claude-usage](https://github.com/phuryn/claude-usage)<br>
-**Traditional Chinese terminology:** [joshhu/claude-usage](https://github.com/joshhu/claude-usage)
+**Mandarin terminology:** [joshhu/claude-usage](https://github.com/joshhu/claude-usage)
 
 ---
 
@@ -63,24 +63,13 @@ Captures usage from:
 
 No `pip install`, no virtual environment, no build step.
 
-### macOS / Linux (Homebrew)
-```
-brew tap phuryn/claude-usage https://github.com/phuryn/claude-usage
-brew install phuryn/claude-usage/claude-usage
-claude-usage dashboard
-```
-
-> Homebrew has disabled installing a formula from an arbitrary raw URL, so tap the repo first (thanks @adrianlungu for the working incantation in #46).
-
-After install, the `claude-usage` command is on your `PATH` and accepts the same subcommands as `python cli.py` (`scan`, `today`, `stats`, `dashboard`).
-
 ### Any OS (uv tool / pipx)
 ```
-uv tool install git+https://github.com/phuryn/claude-usage
+uv tool install git+https://github.com/wakeuplate/agent-usage
 claude-usage dashboard
 ```
 
-Installs the `claude-usage` command without a clone (works with [`pipx`](https://pipx.pypa.io/) too: `pipx install git+https://github.com/phuryn/claude-usage`). The tool stays dependency-free — this only adds packaging metadata, no third-party runtime deps (#144).
+Installs the `claude-usage` command without a clone (works with [`pipx`](https://pipx.pypa.io/) too). The tool stays dependency-free; this only adds packaging metadata, no third-party runtime dependencies.
 
 ### macOS / Linux (clone)
 ```
@@ -98,8 +87,8 @@ python cli.py dashboard
 
 ### Docker
 ```
-git clone https://github.com/phuryn/claude-usage
-cd claude-usage
+git clone https://github.com/wakeuplate/agent-usage
+cd agent-usage
 bash scripts/run-docker.sh
 ```
 
@@ -113,7 +102,7 @@ The script builds the image, then runs the container with:
 
 ## Usage
 
-> On macOS/Linux, use `python3` instead of `python` in all commands below. If you installed via Homebrew, replace `python cli.py` with `claude-usage`.
+> On macOS/Linux, use `python3` instead of `python` in all commands below. If you installed with uv or pipx, replace `python cli.py` with `claude-usage`.
 
 ```
 # Scan JSONL files and populate the Agent Usage database
@@ -208,6 +197,5 @@ Costs are calculated using **Anthropic API pricing as of June 2026** ([claude.co
 | `scanner.py` | Parses JSONL transcripts and writes to the independent Agent Usage database |
 | `dashboard.py` | HTTP server + single-page HTML/JS dashboard |
 | `cli.py` | `scan`, `today`, `stats`, `dashboard` commands |
-| `Formula/claude-usage.rb` | Homebrew formula — install with `brew tap phuryn/claude-usage` then `brew install phuryn/claude-usage/claude-usage` |
 | `Dockerfile` | Container image definition |
 | `scripts/run-docker.sh` | Build and run the dashboard in Docker with a read-only `~/.claude` mount |
