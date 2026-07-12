@@ -22,10 +22,11 @@ Phase 2–4: independent data layer, token dashboard, and UsageTray quota UI.
 
 - Phase 2–4 implementation and regression verification are complete; the follow-up visual fixes pass 157 tests and a local browser smoke check.
 - Added Codex project attribution from sanitized session `cwd` metadata, persisted it independently, and added a Codex · By Project token chart.
+- Added Codex estimated credits using the official token-based rate card; credits remain separate from USD and actual subscription billing.
 
 ## Next checkpoint
 
-This goal stops after Phase 4. Built-in Claude quota collection, full Traditional Chinese localization, and publication remain outside this goal. Codex project grouping is now included; Codex pricing remains intentionally unconfigured. The next checkpoint is daytime visual and real-data review.
+This goal stops after Phase 4. Built-in Claude quota collection, full Traditional Chinese localization, and publication remain outside this goal. Codex project grouping and labelled credit estimation are included. The next checkpoint is daytime visual and real-data review.
 
 ## Decision recorded
 
