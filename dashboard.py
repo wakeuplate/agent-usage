@@ -2800,7 +2800,7 @@ function localizeStatsCards() {
   };
   document.querySelectorAll('#stats-row .label, #stats-row .sub').forEach(el => {
     const text = el.textContent.trim();
-    if (labels[text]) el.textContent = labels[text];
+    if (labels[text.toUpperCase()]) el.textContent = labels[text.toUpperCase()];
     if (details[text]) el.textContent = details[text];
   });
 }
