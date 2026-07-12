@@ -71,6 +71,23 @@ bash scripts/run-docker.sh
 
 Docker 會把 Claude 來源目錄以唯讀方式掛載，SQLite 資料庫放在獨立的 Docker volume。
 
+### macOS／Linux（Homebrew）
+
+```bash
+brew tap phuryn/claude-usage https://github.com/phuryn/claude-usage
+brew install phuryn/claude-usage/claude-usage
+claude-usage dashboard
+```
+
+### 任意作業系統（uv／pipx）
+
+```bash
+uv tool install git+https://github.com/wakeuplate/agent-usage
+claude-usage dashboard
+```
+
+如果使用 pipx，也可以安裝同一個 Git repo。這個專案執行時仍然只使用 Python 標準函式庫。
+
 ## 常用指令
 
 ```bash
@@ -141,6 +158,24 @@ Claude API 價格表（每 MTok）：
 | claude-haiku-4-5 | $1.00 | $5.00 | $1.25 | $0.10 |
 
 只有名稱包含 `fable`、`mythos`、`opus`、`sonnet` 或 `haiku` 的模型會計入 Claude 成本；未知模型與本機模型顯示為 `n/a`，不會被套用錯誤價格。
+
+## VS Code extension
+
+如果希望直接在編輯器內查看，同一個儀表板也可以透過 VS Code extension 顯示在側欄。資料與圖表和網頁版相同；Python 原始碼會隨 extension 打包，使用者只需要 Python 3.8 以上並在 `PATH` 中可執行。
+
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=PawelHuryn.claude-usage-phuryn)
+- [Open VSX Registry](https://open-vsx.org/extension/PawelHuryn/claude-usage-phuryn)
+- [Extension 使用與本機安裝說明](vscode-extension/README.md)
+
+## 主要檔案
+
+| 檔案 | 用途 |
+|---|---|
+| `scanner.py` | 解析 Claude JSONL，寫入獨立資料庫 |
+| `dashboard.py` | HTTP server 與單頁儀表板 |
+| `cli.py` | `scan`、`today`、`week`、`stats`、`dashboard` 指令 |
+| `vscode-extension/` | 在 VS Code 側欄嵌入儀表板 |
+| `Dockerfile` | Docker 執行映像 |
 
 ## 上游與授權
 
