@@ -379,6 +379,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --selected: #262626;  /* selected chips / tabs (neutral, not accent) */
     --jump-h: 45px;  /* sticky jump-bar height; JS keeps it in sync for scroll offsets */
   }
+  html { color-scheme: dark; background: var(--bg); }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; }
   button, select, input { font: inherit; }
@@ -440,7 +441,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
   .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
   .stat-card .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
-  .stat-card .value { font-size: 22px; font-weight: 700; }
+  .stat-card .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stat-card .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
 
   .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
@@ -476,7 +477,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .model-tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; background: rgba(72,160,199,0.15); color: var(--blue); }
   .cost { color: var(--green); font-family: monospace; }
   .cost-na { color: var(--muted); font-family: monospace; font-size: 11px; }
-  .num { font-family: monospace; }
+  .num { font-family: monospace; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
   .topic-cell { box-sizing: border-box; min-width: 160px; max-width: 260px; overflow-wrap: anywhere; font-size: 12px; color: var(--text); }
   .untitled { color: var(--muted); font-style: italic; }
@@ -549,18 +550,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .table-card.collapsed > *:not(.section-title):not(.section-header),
   .table-card.collapsed .section-header > *:not(.section-title) { display: none; }
   .agent-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .agent-kpi { background: var(--raised); border: 1px solid var(--border); border-radius: 7px; padding: 14px; }
+  .agent-kpi { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 14px; }
   .agent-kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-  .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; }
+  .agent-kpi .value { color: var(--text); font-size: 22px; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
   .agent-kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
   .agent-empty { color: var(--muted); padding: 12px 0; }
   .agent-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
   .agent-summary { background: transparent; border: 1px solid var(--border); border-radius: 7px; padding: 11px 14px; }
   .agent-summary .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
-  .agent-summary .value { color: var(--text); font-size: 18px; font-weight: 650; margin-top: 5px; }
+  .agent-summary .value { color: var(--text); font-size: 18px; font-weight: 650; margin-top: 5px; font-variant-numeric: tabular-nums; }
   .agent-summary .sub { color: var(--muted); font-size: 10px; margin-top: 3px; }
   .insight-container { padding-top: 0; padding-bottom: 0; }
-  .insight-card { background: linear-gradient(135deg, rgba(217,119,87,0.10), rgba(72,160,199,0.06)); border: 1px solid rgba(217,119,87,0.38); border-radius: 8px; padding: 18px 20px; margin-bottom: 24px; scroll-margin-top: calc(var(--jump-h) + 14px); }
+  .insight-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px; margin-bottom: 24px; scroll-margin-top: calc(var(--jump-h) + 14px); }
   .insight-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
   .insight-mark { color: var(--accent); font-size: 18px; line-height: 1; }
   .insight-heading h2 { color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .04em; }
@@ -568,8 +569,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
   .insight-item { background: rgba(22,22,23,0.38); border: 1px solid rgba(255,255,255,0.07); border-radius: 6px; padding: 11px 12px; min-height: 72px; }
   .insight-item .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
-  .insight-item .value { color: var(--text); font-size: 15px; line-height: 1.35; margin-top: 5px; }
+  .insight-item .value { color: var(--text); font-size: 15px; line-height: 1.35; margin-top: 5px; font-variant-numeric: tabular-nums; }
   .insight-item .detail { color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 3px; }
+  #codex-token-foot { justify-content: flex-start; color: var(--muted); font-size: 11px; line-height: 1.4; margin-top: 8px; }
   .quota-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .quota-chart-panel { min-width: 0; }
   .quota-chart-panel h3 { color: var(--text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 10px; }
@@ -678,7 +680,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
     <div class="agent-kpi-grid" id="codex-kpis"></div>
     <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
-    <div class="table-foot" id="codex-token-foot"></div>
+    <div class="table-foot" id="codex-token-foot" aria-live="polite"></div>
   </div>
   <div class="chart-card wide" id="sec-codex-hourly" data-card="codex-hourly-chart">
     <div class="chart-header">
