@@ -397,9 +397,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   /* Model multi-select: visible chips keep the common choices one click away. */
   .model-select { flex: 1 1 420px; min-width: 0; }
   .model-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+  .model-chip { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s; }
   .model-chip:hover, .model-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--selected); }
-  .model-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+  .model-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); background: var(--selected); }
   .filter-btn { min-height: 30px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; white-space: nowrap; }
   .filter-btn:hover { border-color: var(--accent); color: var(--text); }
   /* Date range — a compact dropdown. The old segmented button row (8 buttons)
@@ -595,7 +595,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       Tables <span class="jump-caret">&#9662;</span>
     </button>
     <div class="jump-panel">
-      <button class="jump-link" data-target="sec-cost-model">Cost by Model</button>
+      <button class="jump-link" data-target="sec-cost-model">Claude · Cost by Model</button>
+      <button class="jump-link" data-target="sec-codex-models">Codex · By Model</button>
       <button class="jump-link" data-target="sec-dispatches">Dispatches</button>
       <button class="jump-link" data-target="sec-sessions">Sessions</button>
       <button class="jump-link" data-target="sec-cost-project">Cost by Project</button>
@@ -627,6 +628,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="chart-header"><h2><span class="card-caret">&#9656;</span><span id="codex-chart-title">Codex Token Usage</span></h2><div class="chart-header-right"><button class="export-btn" onclick="exportCodexCSV()" title="Export filtered Codex token usage">&#x2913; CSV</button></div></div>
     <div class="agent-kpi-grid" id="codex-kpis"></div>
     <div class="chart-wrap"><canvas id="chart-codex"></canvas></div>
+  </div>
+  <div class="chart-card wide" id="sec-codex-models" data-card="codex-model-chart">
+    <h2><span class="card-caret">&#9656;</span>Codex · By Model</h2>
+    <div class="chart-wrap"><canvas id="chart-codex-model"></canvas></div>
+    <div class="table-foot" id="codex-model-foot"></div>
   </div>
   <div class="charts-grid">
     <div class="chart-card wide" id="sec-daily" data-card="daily">
@@ -661,7 +667,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
   <div class="table-card" id="sec-cost-model" data-card="cost-by-model">
-    <div class="section-title"><span class="card-caret">&#9656;</span>Cost by Model</div>
+    <div class="section-title"><span class="card-caret">&#9656;</span>Claude · Cost by Model</div>
     <table>
       <thead><tr>
         <th>Model</th>
@@ -1394,6 +1400,7 @@ function renderAgentUsage(start, end) {
       y: { stacked: true, beginAtZero: true, ticks: { color: C.axis, callback: value => fmt(value) }, grid: { color: C.border }, title: { display: true, text: 'Tokens', color: C.axis } },
     }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { label: item => ` ${item.dataset.label}: ${fmt(item.raw)} tokens` } } } }
   });
+  renderCodexModelChart(codexRows);
 
   const quotaRows = (rawData.quota_snapshots || []).filter(r =>
     (!start || r.captured_at.slice(0, 10) >= start) && (!end || r.captured_at.slice(0, 10) <= end)
@@ -1447,6 +1454,31 @@ function formatQuotaMinute(iso) {
   return d.toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
+function renderCodexModelChart(rows) {
+  if (charts.codexModel) charts.codexModel.destroy();
+  const totals = {};
+  for (const row of rows) {
+    if (!totals[row.model]) totals[row.model] = { total: 0, turns: 0 };
+    totals[row.model].total += row.total || 0;
+    totals[row.model].turns += row.turns || 0;
+  }
+  const models = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
+  const foot = document.getElementById('codex-model-foot');
+  if (!models.length) {
+    if (foot) foot.textContent = 'No Codex model data available';
+    return;
+  }
+  if (foot) foot.textContent = `${models.length} models · token usage only · Codex pricing is not configured`;
+  charts.codexModel = new Chart(document.getElementById('chart-codex-model').getContext('2d'), {
+    type: 'doughnut',
+    data: { labels: models, datasets: [{ data: models.map(model => totals[model].total), backgroundColor: MODEL_COLORS, hoverBackgroundColor: MODEL_COLORS, hoverOffset: 8, borderWidth: 2, borderColor: C.card }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: {
+      legend: { position: 'bottom', labels: { color: C.axis, boxWidth: 12, font: { size: 11 } } },
+      tooltip: { callbacks: { label: item => ` ${item.label}: ${fmt(item.raw)} tokens · ${fmt(totals[item.label].turns)} turns` } },
+    } }
+  });
+}
+
 function quotaLabel(iso, span) {
   const d = new Date(iso);
   const date = [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('/');
@@ -1498,7 +1530,7 @@ function renderQuotaWindowChart(windowKind, canvasId, metaId, quotaRows) {
       });
       return { label: provider + ' · ' + window, data: values, borderColor: quotaColors[i % quotaColors.length], backgroundColor: 'transparent', borderWidth: 2, spanGaps: false, tension: 0.2, pointRadius: 0, pointStyle: 'line' };
     })},
-    options: { responsive: true, maintainAspectRatio: false, scales: {
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
       x: { ticks: { color: C.axis, maxTicksLimit: 8, autoSkip: true, maxRotation: 0, minRotation: 0 }, grid: { color: C.border }, title: { display: true, text: 'Local time', color: C.axis } },
       y: { min: 0, max: 100, ticks: { color: C.axis, stepSize: 20, callback: value => value + '%' }, grid: { color: C.border }, title: { display: true, text: 'Used', color: C.axis } },
     }, plugins: { legend: { labels: { color: C.axis, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } }, tooltip: { callbacks: { title: items => items.length ? formatQuotaMinute(labels[items[0].dataIndex]) : '' } } } }
